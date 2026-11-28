@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Send, ArrowRight, MessageCircle, Loader2, Search, CheckCheck } from 'lucide-react';
+import { Send, ArrowRight, MessageCircle, Loader2, Search, CheckCheck, AlertCircle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Conversation, Message, Profile } from '@/types';
@@ -8,16 +8,19 @@ import type { Conversation, Message, Profile } from '@/types';
 export default function MessagesPage() {
   const { profile, session, loading } = useAuth();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [newMessage, setNewMessage] = useState('');
   const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
   const [loadingConversations, setLoadingConversations] = useState(true);
+  const [initializingDirectChat, setInitializingDirectChat] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const handledToUserRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!loading && !session) {
@@ -26,7 +29,7 @@ export default function MessagesPage() {
   }, [session, loading, navigate]);
 
   const loadConversations = useCallback(async () => {
-    if (!profile) return;
+    if (!profile) return [] as Conversation[];
     const { data } = await supabase
       .from('conversations')
       .select('*, listing:listings(*), user1:profiles!conversations_user1_id_fkey(*), user2:profiles!conversations_user2_id_fkey(*)')
@@ -57,36 +60,123 @@ export default function MessagesPage() {
     );
     setConversations(withLast);
     setLoadingConversations(false);
+    return withLast;
   }, [profile]);
 
   useEffect(() => {
     loadConversations();
   }, [loadConversations]);
 
-  // تفعيل الاستماع الفوري (Realtime) للرسائل الجديدة
+  // فتح محادثة موجودة عبر ?conv= أو بدء/فتح محادثة مباشرة عبر ?to=
+  useEffect(() => {
+    if (!profile || loadingConversations) return;
+
+    const convId = searchParams.get('conv');
+    if (convId && conversations.some((c) => c.id === convId)) {
+      setSelectedId(convId);
+      return;
+    }
+
+    const toUserId = searchParams.get('to');
+    if (!toUserId || toUserId === profile.id || handledToUserRef.current === toUserId) {
+      return;
+    }
+
+    handledToUserRef.current = toUserId;
+    setInitializingDirectChat(true);
+
+    (async () => {
+      try {
+        // البحث عن محادثة قائمة بين الطرفين أولاً
+        const existingLocal = conversations.find(
+          (c) =>
+            (c.user1_id === profile.id && c.user2_id === toUserId) ||
+            (c.user1_id === toUserId && c.user2_id === profile.id)
+        );
+
+        if (existingLocal) {
+          setSelectedId(existingLocal.id);
+          setSearchParams({ conv: existingLocal.id }, { replace: true });
+          return;
+        }
+
+        const { data: existingDb } = await supabase
+          .from('conversations')
+          .select('id')
+          .or(
+            `and(user1_id.eq.${profile.id},user2_id.eq.${toUserId}),and(user1_id.eq.${toUserId},user2_id.eq.${profile.id})`
+          )
+          .limit(1)
+          .maybeSingle();
+
+        if (existingDb?.id) {
+          await loadConversations();
+          setSelectedId(existingDb.id);
+          setSearchParams({ conv: existingDb.id }, { replace: true });
+          return;
+        }
+
+        // إنشاء محادثة جديدة إذا لم تكن موجودة
+        const { data: createdConv, error: createError } = await supabase
+          .from('conversations')
+          .insert({
+            user1_id: profile.id,
+            user2_id: toUserId,
+          })
+          .select('id')
+          .single();
+
+        if (!createError && createdConv?.id) {
+          await loadConversations();
+          setSelectedId(createdConv.id);
+          setSearchParams({ conv: createdConv.id }, { replace: true });
+        }
+      } finally {
+        setInitializingDirectChat(false);
+      }
+    })();
+  }, [profile, loadingConversations, conversations, searchParams, setSearchParams, loadConversations]);
+
+  // الاستماع الفوري (Realtime) للرسائل الجديدة وتحديثات القراءة
   useEffect(() => {
     if (!profile) return;
 
     const channel = supabase
-      .channel('public:messages')
+      .channel(`messages:${profile.id}`)
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'messages' },
         (payload) => {
           const newMsg = payload.new as Message;
-          
+
           if (selectedId === newMsg.conversation_id) {
             setMessages((prev) => {
               if (prev.find((m) => m.id === newMsg.id)) return prev;
               return [...prev, newMsg];
             });
-            
+
             if (newMsg.sender_id !== profile.id) {
-              supabase.from('messages').update({ read_at: new Date().toISOString() }).eq('id', newMsg.id).then();
+              supabase
+                .from('messages')
+                .update({ read_at: new Date().toISOString() })
+                .eq('id', newMsg.id)
+                .then();
             }
           }
-          
+
           loadConversations();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'messages' },
+        (payload) => {
+          const updatedMsg = payload.new as Message;
+          if (selectedId === updatedMsg.conversation_id) {
+            setMessages((prev) =>
+              prev.map((m) => (m.id === updatedMsg.id ? { ...m, read_at: updatedMsg.read_at } : m))
+            );
+          }
         }
       )
       .subscribe();
@@ -96,14 +186,6 @@ export default function MessagesPage() {
     };
   }, [profile, selectedId, loadConversations]);
 
-  useEffect(() => {
-    const convId = searchParams.get('conv');
-    if (convId && conversations.length > 0) {
-      setSelectedId(convId);
-    }
-  }, [searchParams, conversations]);
-
-  // تعديل استعلام جلب الرسائل ليشمل بيانات الراسل (profiles)
   const loadMessages = useCallback(async (convId: string) => {
     setLoadingMessages(true);
     const { data } = await supabase
@@ -117,6 +199,7 @@ export default function MessagesPage() {
 
   useEffect(() => {
     if (!selectedId || !profile) return;
+    setSendError(null);
     loadMessages(selectedId);
 
     supabase
@@ -126,7 +209,6 @@ export default function MessagesPage() {
       .neq('sender_id', profile.id)
       .is('read_at', null)
       .then(() => loadConversations());
-
   }, [selectedId, profile, loadMessages, loadConversations]);
 
   useEffect(() => {
@@ -134,12 +216,13 @@ export default function MessagesPage() {
   }, [messages]);
 
   const handleSend = async () => {
-    if (!newMessage.trim() || !selectedId || !profile) return;
+    if (!newMessage.trim() || !selectedId || !profile || sending) return;
     setSending(true);
+    setSendError(null);
     const body = newMessage.trim();
     setNewMessage('');
 
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('messages')
       .insert({
         conversation_id: selectedId,
@@ -149,16 +232,34 @@ export default function MessagesPage() {
       .select('*, sender:profiles!messages_sender_id_fkey(id, full_name, avatar_url)')
       .single();
 
-    if (data) {
-      setMessages((prev) => [...prev, data as Message]);
-      await supabase
-        .from('conversations')
-        .update({ updated_at: new Date().toISOString() })
-        .eq('id', selectedId);
-      loadConversations();
+    if (error || !data) {
+      setNewMessage(body);
+      setSendError('تعذر إرسال الرسالة، يرجى المحاولة مرة أخرى.');
+      setSending(false);
+      return;
     }
+
+    setMessages((prev) => {
+      if (prev.find((m) => m.id === (data as Message).id)) return prev;
+      return [...prev, data as Message];
+    });
+
+    await supabase
+      .from('conversations')
+      .update({ updated_at: new Date().toISOString() })
+      .eq('id', selectedId);
+
+    loadConversations();
     setSending(false);
   };
+
+  if (loading) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <Loader2 size={32} className="animate-spin text-primary-600" />
+      </div>
+    );
+  }
 
   if (!session || !profile) return null;
 
@@ -191,17 +292,21 @@ export default function MessagesPage() {
       <div className="mx-auto max-w-5xl px-4 py-6">
         <h1 className="text-xl font-black text-slate-800 mb-4">الرسائل</h1>
 
-        {conversations.length === 0 && !loadingConversations ? (
+        {initializingDirectChat ? (
+          <div className="card p-12 text-center">
+            <Loader2 size={36} className="mx-auto animate-spin text-primary-600 mb-3" />
+            <p className="text-slate-600 font-bold">جاري فتح المحادثة...</p>
+          </div>
+        ) : conversations.length === 0 && !loadingConversations ? (
           <div className="card p-12 text-center">
             <MessageCircle size={48} className="mx-auto text-slate-300 mb-4" />
             <p className="text-slate-400 text-lg font-bold mb-1">لا توجد محادثات بعد</p>
             <p className="text-sm text-slate-400">
-              ابدأ بالتواصل مع مقدم الخدمة من صفحة الخدمة
+              ابدأ بالتواصل مع مقدم الخدمة من صفحة الخدمة أو دليل الكفاءات
             </p>
           </div>
         ) : (
           <div className="flex overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" style={{ height: 'calc(100vh - 200px)', minHeight: '500px' }}>
-            
             {/* القائمة الجانبية للمحادثات */}
             <div className={`${selectedId ? 'hidden md:flex' : 'flex'} flex-col w-full md:w-80 border-l border-slate-200 bg-white shrink-0`}>
               <div className="p-3 border-b border-slate-100 bg-[#f0f2f5]">
@@ -211,7 +316,7 @@ export default function MessagesPage() {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="بحث أو بدء محادثة جديدة"
+                    placeholder="بحث في المحادثات..."
                     className="w-full bg-white rounded-lg pl-3 pr-10 py-2 text-sm focus:outline-none border-none shadow-sm"
                   />
                 </div>
@@ -229,7 +334,11 @@ export default function MessagesPage() {
                     return (
                       <button
                         key={conv.id}
-                        onClick={() => setSelectedId(conv.id)}
+                        type="button"
+                        onClick={() => {
+                          setSelectedId(conv.id);
+                          setSearchParams({ conv: conv.id }, { replace: true });
+                        }}
                         className={`flex w-full items-center gap-3 px-4 py-3 text-right transition-colors border-b border-slate-50 ${
                           isActive ? 'bg-[#f0f2f5]' : 'hover:bg-[#f5f6f6]'
                         }`}
@@ -239,7 +348,10 @@ export default function MessagesPage() {
                             src={other.avatar_url}
                             alt={other.full_name}
                             className="h-12 w-12 rounded-full object-cover shrink-0"
-                            onError={(e) => { e.currentTarget.style.display = 'none'; e.currentTarget.nextElementSibling?.classList.remove('hidden'); }}
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                              e.currentTarget.nextElementSibling?.classList.remove('hidden');
+                            }}
                           />
                         ) : null}
                         <div className={`flex h-12 w-12 items-center justify-center rounded-full bg-slate-200 text-slate-500 font-bold shrink-0 ${other?.avatar_url ? 'hidden' : ''}`}>
@@ -256,9 +368,11 @@ export default function MessagesPage() {
                           </div>
                           <div className="flex items-center justify-between gap-2 mt-0.5">
                             <p className="text-[13px] text-slate-500 truncate">
-                              {conv.lastMessage ? (
-                                conv.lastMessage.sender_id === profile.id ? 'أنت: ' : ''
-                              ) : ''}
+                              {conv.lastMessage
+                                ? conv.lastMessage.sender_id === profile.id
+                                  ? 'أنت: '
+                                  : ''
+                                : ''}
                               {conv.lastMessage?.body || conv.listing?.service_name || 'محادثة جديدة'}
                             </p>
                             {unreadCount > 0 && (
@@ -281,7 +395,11 @@ export default function MessagesPage() {
                 {/* رأس المحادثة */}
                 <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-2.5 bg-[#f0f2f5] shadow-sm z-10">
                   <button
-                    onClick={() => setSelectedId(null)}
+                    type="button"
+                    onClick={() => {
+                      setSelectedId(null);
+                      setSearchParams({}, { replace: true });
+                    }}
                     className="md:hidden text-slate-500 hover:text-slate-700 p-1"
                   >
                     <ArrowRight size={22} />
@@ -291,7 +409,10 @@ export default function MessagesPage() {
                       src={otherUser.avatar_url}
                       alt={otherUser.full_name}
                       className="h-10 w-10 rounded-full object-cover"
-                      onError={(e) => { e.currentTarget.style.display = 'none'; e.currentTarget.nextElementSibling?.classList.remove('hidden'); }}
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                        e.currentTarget.nextElementSibling?.classList.remove('hidden');
+                      }}
                     />
                   ) : null}
                   <div className={`flex h-10 w-10 items-center justify-center rounded-full bg-slate-300 text-slate-600 font-bold ${otherUser?.avatar_url ? 'hidden' : ''}`}>
@@ -314,13 +435,16 @@ export default function MessagesPage() {
                   ) : messages.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-12 text-center mt-10">
                       <div className="bg-[#fff5c4] text-slate-700 text-xs px-4 py-2 rounded-lg shadow-sm">
-                        هذه المحادثة مشفرة ومؤمنة. ابدأ بإرسال رسالتك الأولى الآن.
+                        ابدأ بإرسال رسالتك الأولى الآن للتواصل المباشر.
                       </div>
                     </div>
                   ) : (
                     messages.map((msg) => {
                       const isMine = msg.sender_id === profile.id;
-                      const senderName = (msg as any).sender?.full_name || (isMine ? profile.full_name : otherUser?.full_name) || 'مستخدم';
+                      const senderName =
+                        (msg as Message & { sender?: { full_name?: string } }).sender?.full_name ||
+                        (isMine ? profile.full_name : otherUser?.full_name) ||
+                        'مستخدم';
 
                       return (
                         <div key={msg.id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
@@ -331,7 +455,6 @@ export default function MessagesPage() {
                                 : 'bg-white text-slate-900 rounded-2xl rounded-tr-sm'
                             }`}
                           >
-                            {/* عرض اسم الراسل فوق فقاعة الرسالة */}
                             {!isMine && (
                               <span className="text-[11px] font-bold text-primary-600 mb-1 block select-none">
                                 {senderName}
@@ -342,7 +465,12 @@ export default function MessagesPage() {
                               <span className="text-[10px] text-slate-500">
                                 {formatTime(msg.created_at)}
                               </span>
-                              {isMine && <CheckCheck size={14} className={msg.read_at ? 'text-sky-500' : 'text-slate-400'} />}
+                              {isMine && (
+                                <CheckCheck
+                                  size={14}
+                                  className={msg.read_at ? 'text-sky-500' : 'text-slate-400'}
+                                />
+                              )}
                             </div>
                             <div className="clear-both"></div>
                           </div>
@@ -352,6 +480,18 @@ export default function MessagesPage() {
                   )}
                   <div ref={messagesEndRef} />
                 </div>
+
+                {sendError && (
+                  <div className="bg-error-50 border-t border-error-200 px-4 py-2 flex items-center justify-between text-xs font-bold text-error-700">
+                    <span className="flex items-center gap-1.5">
+                      <AlertCircle size={14} />
+                      {sendError}
+                    </span>
+                    <button type="button" onClick={() => setSendError(null)} className="underline">
+                      إغلاق
+                    </button>
+                  </div>
+                )}
 
                 {/* صندوق الإدخال والإرسال */}
                 <div className="bg-[#f0f2f5] px-4 py-3 flex items-center gap-2">
@@ -370,6 +510,7 @@ export default function MessagesPage() {
                     dir="rtl"
                   />
                   <button
+                    type="button"
                     onClick={handleSend}
                     disabled={!newMessage.trim() || sending}
                     className="flex h-10 w-10 items-center justify-center rounded-full bg-[#00a884] text-white transition-colors hover:bg-[#008f6f] disabled:opacity-50 disabled:cursor-not-allowed shrink-0 shadow-sm"
@@ -380,9 +521,9 @@ export default function MessagesPage() {
               </div>
             ) : (
               <div className="hidden md:flex flex-1 flex-col items-center justify-center text-center bg-[#efeae2]">
-                <div className="w-64 h-64 opacity-20 mb-6 bg-[url('https://cdn-icons-png.flaticon.com/512/1041/1041916.png')] bg-contain bg-no-repeat bg-center"></div>
-                <h2 className="text-2xl text-slate-600 font-light mb-2">تطبيق مهرة للمراسلة</h2>
-                <p className="text-slate-500 text-sm">اختر محادثة لعرض الرسائل الفورية والتواصل مع العملاء</p>
+                <MessageCircle size={56} className="text-slate-400/50 mb-4" />
+                <h2 className="text-2xl text-slate-600 font-light mb-2">مراسلات مَهَرَة</h2>
+                <p className="text-slate-500 text-sm">اختر محادثة لعرض الرسائل الفورية والتواصل المباشر</p>
               </div>
             )}
           </div>

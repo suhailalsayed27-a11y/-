@@ -14,7 +14,30 @@ interface AuthContextValue {
   refreshProfile: () => Promise<void>;
 }
 
+type ExtendedProfile = Profile & {
+  is_disabled?: boolean;
+  is_suspended?: boolean;
+  status?: string | null;
+};
+
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+function clearPendingSignupStorage() {
+  localStorage.removeItem('pending_account_type');
+  localStorage.removeItem('pending_business_name');
+  localStorage.removeItem('pending_business_type');
+}
+
+function isAccountBlocked(prof: ExtendedProfile | null | undefined): boolean {
+  if (!prof || prof.is_admin) return false;
+  return Boolean(
+    prof.is_disabled ||
+    prof.is_suspended ||
+    prof.status === 'suspended' ||
+    prof.status === 'banned' ||
+    prof.status === 'disabled'
+  );
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -25,15 +48,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (!mounted) return;
-      setSession(data.session);
-      if (data.session) {
-        loadProfile(data.session.user);
-      } else {
-        setLoading(false);
-      }
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!mounted) return;
+        setSession(data.session);
+        if (data.session) {
+          loadProfile(data.session.user);
+        } else {
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (mounted) setLoading(false);
+      });
 
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, newSession) => {
       if (!mounted) return;
@@ -64,28 +92,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const pendingBusinessName = localStorage.getItem('pending_business_name');
       const pendingBusinessType = localStorage.getItem('pending_business_type');
 
-      const { data } = await supabase
+      const { data, error: fetchError } = await supabase
         .from('profiles')
         .select('*')
-        .eq('auth_user_id', user.id)
+        .or(`auth_user_id.eq.${user.id},id.eq.${user.id}`)
         .maybeSingle();
 
+      if (fetchError) {
+        console.error('Error fetching profile:', fetchError.message);
+      }
+
       if (data) {
-        // منع الحسابات المعطلة من قبل الإدارة
-        if ((data as Profile & { is_disabled?: boolean }).is_disabled) {
+        const typedProfile = data as ExtendedProfile;
+
+        // منع الحسابات المعطلة أو الموقوفة من قبل الإدارة
+        if (isAccountBlocked(typedProfile)) {
           await supabase.auth.signOut();
           setSession(null);
           setProfile(null);
-          setLoading(false);
           return;
         }
 
-        subscribeToPushNotifications(user.id).catch(console.error);
+        const needsTypeUpdate = Boolean(validPendingType && typedProfile.account_type !== validPendingType);
+        const needsBusinessUpdate = Boolean(
+          (validPendingType === 'business' || typedProfile.account_type === 'business') &&
+            (pendingBusinessName || pendingBusinessType)
+        );
 
-        const needsTypeUpdate = validPendingType && data.account_type !== validPendingType;
-        const needsBusinessUpdate =
-          (validPendingType === 'business' || data.account_type === 'business') &&
-          (pendingBusinessName || pendingBusinessType);
+        let activeProfile: Profile = typedProfile;
 
         if (needsTypeUpdate || needsBusinessUpdate) {
           const updates: Record<string, unknown> = {};
@@ -96,24 +130,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const { data: updated } = await supabase
             .from('profiles')
             .update(updates)
-            .eq('auth_user_id', user.id)
+            .eq('id', typedProfile.id)
             .select('*')
             .maybeSingle();
 
-          localStorage.removeItem('pending_account_type');
-          localStorage.removeItem('pending_business_name');
-          localStorage.removeItem('pending_business_type');
-          setProfile((updated as Profile) || (data as Profile));
-        } else {
-          localStorage.removeItem('pending_account_type');
-          localStorage.removeItem('pending_business_name');
-          localStorage.removeItem('pending_business_type');
-          setProfile(data as Profile);
+          if (updated) {
+            activeProfile = updated as Profile;
+          }
         }
-        setLoading(false);
+
+        clearPendingSignupStorage();
+        setProfile(activeProfile);
+        subscribeToPushNotifications(activeProfile.id).catch(console.error);
         return;
       }
 
+      // إنشاء أو مزامنة الملف الشخصي بأمان دون تضارب مع تريجر handle_new_user
       const rawType = validPendingType || user.user_metadata?.account_type || 'individual';
       const resolvedAccountType = rawType === 'business' ? 'business' : 'individual';
       const resolvedName =
@@ -122,32 +154,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user.email?.split('@')[0] ||
         'مستخدم جديد';
 
-      const { data: created } = await supabase
+      const { data: created, error: upsertError } = await supabase
         .from('profiles')
-        .insert({
-          auth_user_id: user.id,
-          full_name: resolvedName,
-          email: user.email,
-          account_type: resolvedAccountType,
-          ...(resolvedAccountType === 'business' && pendingBusinessName
-            ? { business_name: pendingBusinessName }
-            : {}),
-          ...(resolvedAccountType === 'business' && pendingBusinessType
-            ? { business_type: pendingBusinessType }
-            : {}),
-          ...(user.user_metadata?.avatar_url ? { avatar_url: user.user_metadata.avatar_url } : {}),
-        })
+        .upsert(
+          {
+            auth_user_id: user.id,
+            full_name: resolvedName,
+            email: user.email,
+            account_type: resolvedAccountType,
+            ...(resolvedAccountType === 'business' && pendingBusinessName
+              ? { business_name: pendingBusinessName }
+              : {}),
+            ...(resolvedAccountType === 'business' && pendingBusinessType
+              ? { business_type: pendingBusinessType }
+              : {}),
+            ...(user.user_metadata?.avatar_url ? { avatar_url: user.user_metadata.avatar_url } : {}),
+          },
+          { onConflict: 'auth_user_id' }
+        )
         .select('*')
         .maybeSingle();
 
-      localStorage.removeItem('pending_account_type');
-      localStorage.removeItem('pending_business_name');
-      localStorage.removeItem('pending_business_type');
-      subscribeToPushNotifications(user.id).catch(console.error);
-      setProfile((created as Profile) || null);
-      setLoading(false);
+      if (upsertError) {
+        console.error('Error upserting profile:', upsertError.message);
+      }
+
+      clearPendingSignupStorage();
+      const finalProfile = (created as Profile) || null;
+      setProfile(finalProfile);
+      if (finalProfile) {
+        subscribeToPushNotifications(finalProfile.id).catch(console.error);
+      }
+    } catch (err) {
+      console.error('Unexpected error in loadProfile:', err);
     } finally {
       loadingUserIdRef.current = null;
+      setLoading(false);
     }
   }
 
@@ -164,11 +206,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (data.user) {
       const { data: prof } = await supabase
         .from('profiles')
-        .select('is_disabled')
-        .eq('auth_user_id', data.user.id)
+        .select('is_admin, is_disabled, is_suspended, status')
+        .or(`auth_user_id.eq.${data.user.id},id.eq.${data.user.id}`)
         .maybeSingle();
 
-      if (prof?.is_disabled) {
+      if (isAccountBlocked(prof as ExtendedProfile | null)) {
         await supabase.auth.signOut();
         return { error: 'تم تعطيل هذا الحساب من قبل الإدارة. يرجى التواصل مع الدعم.' };
       }
@@ -190,9 +232,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function signOut() {
-    await supabase.auth.signOut();
-    loadingUserIdRef.current = null;
-    setProfile(null);
+    try {
+      await supabase.auth.signOut();
+    } finally {
+      loadingUserIdRef.current = null;
+      setSession(null);
+      setProfile(null);
+    }
   }
 
   return (

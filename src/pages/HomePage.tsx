@@ -39,6 +39,15 @@ const JOB_TYPE_BADGES: Record<string, string> = {
   temporary: 'عمل مؤقت',
 };
 
+function getCategoryEmoji(name: string): string {
+  if (name === 'التقنية والرقمية') return '💻';
+  if (name === 'الأعمال والإدارة') return '💼';
+  if (name === 'المطاعم والضيافة') return '🍔';
+  if (name === 'الجمال والعناية') return '💄';
+  if (name === 'الحرف اليدوية' || name === 'Handicrafts') return '🔧';
+  return '✨';
+}
+
 export default function HomePage() {
   const navigate = useNavigate();
   const { profile } = useAuth();
@@ -53,13 +62,15 @@ export default function HomePage() {
   const [stats, setStats] = useState({ providers: 0, listings: 0, jobs: 0 });
 
   const isBusiness = (profile?.account_type as string) === 'business';
+  const isAdmin = Boolean(profile?.is_admin);
+  const canPostJob = isBusiness || isAdmin;
 
   useEffect(() => {
     (async () => {
       const [featRes, jobsRes, settingsRes, provRes, listRes, jobsCountRes] = await Promise.all([
         supabase
           .from('listings')
-          .select('*, category:categories(*), provider:profiles(*)')
+          .select('*, category:categories(*), provider:profiles(*), images:listing_images(*)')
           .eq('status', 'published')
           .eq('featured', true)
           .order('rating', { ascending: false })
@@ -70,8 +81,11 @@ export default function HomePage() {
           .eq('status', 'published')
           .order('created_at', { ascending: false })
           .limit(4),
-        supabase.from('homepage_settings').select('*').eq('id', 1).maybeSingle(),
-        supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('account_type', 'individual'),
+        supabase.from('homepage_settings').select('*').limit(1).maybeSingle(),
+        supabase
+          .from('profiles')
+          .select('id', { count: 'exact', head: true })
+          .in('account_type', ['individual', 'provider']),
         supabase.from('listings').select('id', { count: 'exact', head: true }).eq('status', 'published'),
         supabase.from('jobs').select('id', { count: 'exact', head: true }).eq('status', 'published'),
       ]);
@@ -90,9 +104,10 @@ export default function HomePage() {
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const params = new URLSearchParams();
-    if (search) params.set('q', search);
+    if (search.trim()) params.set('q', search.trim());
     if (selectedCity) params.set('city', selectedCity);
-    navigate(`/${searchTarget}?${params.toString()}`);
+    const queryString = params.toString();
+    navigate(queryString ? `/${searchTarget}?${queryString}` : `/${searchTarget}`);
   };
 
   const cats = loading ? FALLBACK_CATEGORIES : categories;
@@ -171,7 +186,7 @@ export default function HomePage() {
                   <Briefcase size={18} />
                   استكشف الوظائف
                 </Link>
-                {isBusiness ? (
+                {canPostJob ? (
                   <Link
                     to="/post-job"
                     className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 px-4 py-3 text-sm font-bold text-white transition-colors"
@@ -358,7 +373,7 @@ export default function HomePage() {
               >
                 <div className={`flex h-14 w-14 md:h-16 md:w-16 items-center justify-center rounded-2xl bg-gradient-to-br ${color.gradient} mb-3 shadow-lg group-hover:scale-110 transition-transform`}>
                   <span className="text-2xl md:text-3xl">
-                    {cat.name === 'التقنية والرقمية' ? '💻' : cat.name === 'الأعمال والإدارة' ? '💼' : cat.name === 'المطاعم والضيافة' ? '🍔' : '💄'}
+                    {getCategoryEmoji(cat.name)}
                   </span>
                 </div>
                 <h3 className="text-sm md:text-base font-bold text-slate-800 group-hover:text-primary-600 transition-colors">
@@ -399,15 +414,15 @@ export default function HomePage() {
           <div className="relative">
             <Award size={40} className="mx-auto text-accent-400 mb-4" />
             <h2 className="text-2xl md:text-3xl font-black text-white mb-3">
-              {isBusiness ? 'تبحث عن موظفين أو كفاءات لمنشأتك؟' : 'هل لديك مهارة أو تبحث عن عمل؟'}
+              {canPostJob ? 'تبحث عن موظفين أو كفاءات لمنشأتك؟' : 'هل لديك مهارة أو تبحث عن عمل؟'}
             </h2>
             <p className="text-slate-300 text-lg mb-6 max-w-md mx-auto">
-              {isBusiness
+              {canPostJob
                 ? 'انشر إعلانك الوظيفي الآن واستقبل طلبات المتقدمين في مدينتك بسهولة.'
                 : 'انضم إلى مَهَرَة اليوم، اعرض خدماتك أو قدّم على فرص العمل المتاحة.'}
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-              {isBusiness ? (
+              {canPostJob ? (
                 <Link to="/post-job" className="btn-accent !h-14 !text-lg inline-flex">
                   <Plus size={22} />
                   نشر فرصة عمل الآن

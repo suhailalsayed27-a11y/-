@@ -1,6 +1,6 @@
 import { Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import {
-  Home, Sparkles, Briefcase, Users, MessageSquare, User, LogIn, Shield, Package
+  Home, Sparkles, Briefcase, Users, MessageSquare, User, LogIn, Shield, Package, Loader2
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import Logo from '@/components/Logo';
@@ -21,16 +21,24 @@ import ProfilePage from '@/pages/ProfilePage';
 import AuthPage from '@/pages/AuthPage';
 import AdminPage from '@/pages/AdminPage';
 
+function FullPageLoader() {
+  return (
+    <div className="min-h-[60vh] flex items-center justify-center">
+      <Loader2 className="w-8 h-8 text-primary-600 animate-spin" />
+    </div>
+  );
+}
+
 function RequireAuth({ children }: { children: JSX.Element }) {
   const { profile, loading } = useAuth();
-  if (loading) return null;
+  if (loading) return <FullPageLoader />;
   if (!profile) return <Navigate to="/auth" replace />;
   return children;
 }
 
 function RequireAdmin({ children }: { children: JSX.Element }) {
   const { profile, loading } = useAuth();
-  if (loading) return null;
+  if (loading) return <FullPageLoader />;
   if (!profile) return <Navigate to="/auth" replace />;
   if (!profile.is_admin) return <Navigate to="/" replace />;
   return children;
@@ -110,6 +118,17 @@ export default function App() {
           <div className="flex items-center gap-2">
             {profile ? (
               <>
+                {profile.is_admin && (
+                  <Link
+                    to="/admin"
+                    title="لوحة الإدارة"
+                    className={`md:hidden p-2 rounded-xl transition-colors ${
+                      isActive('/admin') ? 'bg-amber-100 text-amber-800' : 'text-amber-700 hover:bg-amber-50'
+                    }`}
+                  >
+                    <Shield size={20} />
+                  </Link>
+                )}
                 <Link to="/messages" className="p-2 rounded-xl text-slate-600 hover:bg-slate-100">
                   <MessageSquare size={20} />
                 </Link>
@@ -132,11 +151,12 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1">
+      <main className="flex-1 pb-16 md:pb-0">
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/services" element={<ServicesPage />} />
           <Route path="/listing/:id" element={<ListingDetailPage />} />
+          <Route path="/listings/:id" element={<ListingDetailPage />} />
           <Route path="/jobs" element={<JobsPage />} />
           <Route path="/talents" element={<TalentsPage />} />
 
@@ -158,7 +178,7 @@ export default function App() {
           <Route path="/profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
 
           {/* مسار الإدارة المحمي */}
-          <Route path="/admin" element={<RequireAdmin><AdminPage /></RequireAdmin>} />
+          <Route path="/admin/*" element={<RequireAdmin><AdminPage /></RequireAdmin>} />
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

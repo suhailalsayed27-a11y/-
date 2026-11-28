@@ -21,31 +21,69 @@ const DEFAULT_SETTINGS: CommissionSettings = {
   minimum_provider_fee: 0,
 };
 
+function roundMoney(value: number): number {
+  return Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
+}
+
+function toSafeNonNegative(value: unknown, fallback: number): number {
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : fallback;
+}
+
 export function calculateFees(
   price: number,
   settings?: Partial<CommissionSettings> | null
 ): FeeBreakdown {
-  const customerPct = Number(settings?.customer_fee_percentage ?? DEFAULT_SETTINGS.customer_fee_percentage);
-  const providerPct = Number(settings?.provider_fee_percentage ?? DEFAULT_SETTINGS.provider_fee_percentage);
-  const minCustomerFee = Number(settings?.minimum_customer_fee ?? DEFAULT_SETTINGS.minimum_customer_fee);
-  const minProviderFee = Number(settings?.minimum_provider_fee ?? DEFAULT_SETTINGS.minimum_provider_fee);
+  const safePrice = toSafeNonNegative(price, 0);
 
-  const rawCustomerFee = price * (customerPct / 100);
-  const rawProviderFee = price * (providerPct / 100);
+  if (safePrice === 0) {
+    return {
+      service_price: 0,
+      customer_fee: 0,
+      provider_fee: 0,
+      customer_total: 0,
+      provider_net: 0,
+      mahra_revenue: 0,
+    };
+  }
 
-  const customer_fee = customerPct > 0 ? Math.max(rawCustomerFee, minCustomerFee) : minCustomerFee;
-  const provider_fee = providerPct > 0 ? Math.max(rawProviderFee, minProviderFee) : minProviderFee;
+  const customerPct = toSafeNonNegative(
+    settings?.customer_fee_percentage,
+    DEFAULT_SETTINGS.customer_fee_percentage
+  );
+  const providerPct = toSafeNonNegative(
+    settings?.provider_fee_percentage,
+    DEFAULT_SETTINGS.provider_fee_percentage
+  );
+  const minCustomerFee = toSafeNonNegative(
+    settings?.minimum_customer_fee,
+    DEFAULT_SETTINGS.minimum_customer_fee
+  );
+  const minProviderFee = toSafeNonNegative(
+    settings?.minimum_provider_fee,
+    DEFAULT_SETTINGS.minimum_provider_fee
+  );
+
+  const rawCustomerFee = safePrice * (customerPct / 100);
+  const rawProviderFee = safePrice * (providerPct / 100);
+
+  const customer_fee = roundMoney(Math.max(rawCustomerFee, minCustomerFee));
+  const provider_fee = roundMoney(
+    Math.min(safePrice, Math.max(rawProviderFee, minProviderFee))
+  );
 
   return {
-    service_price: price,
+    service_price: roundMoney(safePrice),
     customer_fee,
     provider_fee,
-    customer_total: price + customer_fee,
-    provider_net: Math.max(0, price - provider_fee),
-    mahra_revenue: customer_fee + provider_fee,
+    customer_total: roundMoney(safePrice + customer_fee),
+    provider_net: roundMoney(Math.max(0, safePrice - provider_fee)),
+    mahra_revenue: roundMoney(customer_fee + provider_fee),
   };
 }
 
-export function formatYER(amount: number): string {
-  return Number(amount).toLocaleString('ar-EG');
+export function formatYER(amount: number | null | undefined): string {
+  const numeric = Number(amount);
+  if (!Number.isFinite(numeric)) return '0';
+  return numeric.toLocaleString('ar-EG');
 }

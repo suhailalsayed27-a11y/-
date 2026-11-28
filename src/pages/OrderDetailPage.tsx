@@ -3,12 +3,12 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   Clock, CheckCircle2, ShieldAlert, AlertTriangle, Loader2,
   ArrowRight, MessageSquare, Shield, Check, User,
-  Banknote, Calendar, AlertCircle, XCircle, ImagePlus, X
+  Calendar, AlertCircle, XCircle, ImagePlus, X, FileText
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatYER } from '@/lib/commission';
-import type { Order, OrderStatus, OrderLog } from '@/types';
+import type { Order, OrderLog } from '@/types';
 
 const PROGRESS_STEPS: { status: string; label: string }[] = [
   { status: 'new', label: 'تم طلب الخدمة' },
@@ -31,8 +31,8 @@ export default function OrderDetailPage() {
   // Modals state
   const [showDisputeModal, setShowDisputeModal] = useState(false);
   const [showDeliverModal, setShowDeliverModal] = useState(false);
-  const [showClientConfirmModal, setShowClientConfirmModal] = useState(false); 
-  
+  const [showClientConfirmModal, setShowClientConfirmModal] = useState(false);
+
   const [disputeReason, setDisputeReason] = useState('لم يتم استلام الخدمة');
   const [disputeDetails, setDisputeDetails] = useState('');
   const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
@@ -49,7 +49,7 @@ export default function OrderDetailPage() {
         .single();
 
       if (orderErr) throw orderErr;
-      setOrder(orderData as Order);
+      setOrder(orderData as unknown as Order);
 
       const { data: logsData } = await supabase
         .from('order_logs')
@@ -58,8 +58,9 @@ export default function OrderDetailPage() {
         .order('created_at', { ascending: true });
 
       setLogs((logsData as OrderLog[]) || []);
-    } catch (err: any) {
-      console.error('Error loading order detail:', err.message);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'تعذر تحميل تفاصيل الطلب';
+      console.error('Error loading order detail:', message);
     } finally {
       setLoading(false);
     }
@@ -101,6 +102,7 @@ export default function OrderDetailPage() {
 
   const isClient = profile.id === order.client_id;
   const isProvider = profile.id === order.provider_id;
+  const isAdmin = profile.is_admin === true;
 
   const getNormalizedStatus = (status: string) => {
     if (['new', 'pending', 'idle', 'pending_payment', 'paid', 'waiting_for_provider'].includes(status)) return 'new';
@@ -123,34 +125,49 @@ export default function OrderDetailPage() {
     return 'upcoming';
   };
 
-  // --- الإجراءات (RPC) ---
-  
-  // قبول الطلب وبدء العمل
+  // --- الإجراءات المربوطة بدوال قاعدة البيانات (RPC) ---
+
   const handleStartOrder = async () => {
-    setActionLoading(true); setActionError(null);
+    setActionLoading(true);
+    setActionError(null);
     const { error } = await supabase.rpc('start_order', { p_order_id: order.id });
     setActionLoading(false);
-    if (error) setActionError(error.message);
+    if (error) {
+      setActionError(error.message);
+      return;
+    }
+    fetchOrderData();
   };
 
-  // تسليم العمل
   const handleDeliverOrder = async () => {
-    setActionLoading(true); setActionError(null);
-    const { error } = await supabase.rpc('deliver_order', { p_order_id: order.id });
+    setActionLoading(true);
+    setActionError(null);
+    const { error } = await supabase.rpc('deliver_order', {
+      p_order_id: order.id,
+      p_note: deliverNote.trim() || null,
+    });
     setActionLoading(false);
+    if (error) {
+      setActionError(error.message);
+      return;
+    }
     setShowDeliverModal(false);
-    if (error) setActionError(error.message);
+    setDeliverNote('');
+    fetchOrderData();
   };
 
-  // تأكيد إنجاز العمل (نعم، تم استلام الخدمة)
   const handleConfirmCompletion = async () => {
-    setActionLoading(true); setActionError(null);
+    setActionLoading(true);
+    setActionError(null);
     const { error } = await supabase.rpc('accept_order', { p_order_id: order.id });
     setActionLoading(false);
-    if (error) setActionError(error.message);
+    if (error) {
+      setActionError(error.message);
+      return;
+    }
+    fetchOrderData();
   };
 
-  // اختيار صورة الدليل للنزاع
   const handleEvidenceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -158,11 +175,26 @@ export default function OrderDetailPage() {
       setActionError('حجم الصورة يجب ألا يتجاوز 5 ميجابايت');
       return;
     }
+    if (evidencePreview) {
+      URL.revokeObjectURL(evidencePreview);
+    }
+    setActionError(null);
     setEvidenceFile(file);
     setEvidencePreview(URL.createObjectURL(file));
   };
 
-  // فتح نزاع بنفس رقم الطلب مع إمكانية إرفاق صورة
+  const closeDisputeModal = () => {
+    if (actionLoading) return;
+    if (evidencePreview) {
+      URL.revokeObjectURL(evidencePreview);
+    }
+    setShowDisputeModal(false);
+    setDisputeDetails('');
+    setEvidenceFile(null);
+    setEvidencePreview(null);
+    setActionError(null);
+  };
+
   const handleOpenDispute = async () => {
     const finalReason = disputeReason.trim() || 'لم يتم استلام الخدمة';
     if (!disputeDetails.trim()) {
@@ -204,19 +236,17 @@ export default function OrderDetailPage() {
 
       if (error) throw error;
 
-      // ضمان تطابق رقم النزاع مع رقم الطلب وحفظ رابط الصورة
-      await supabase
-        .from('disputes')
-        .update({ id: order.id, evidence_url: evidenceUrl })
-        .eq('order_id', order.id);
-
+      if (evidencePreview) {
+        URL.revokeObjectURL(evidencePreview);
+      }
       setShowDisputeModal(false);
       setDisputeDetails('');
       setEvidenceFile(null);
       setEvidencePreview(null);
       await fetchOrderData();
-    } catch (err: any) {
-      setActionError(err.message || 'حدث خطأ أثناء فتح النزاع');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'حدث خطأ أثناء فتح النزاع';
+      setActionError(message);
     } finally {
       setActionLoading(false);
     }
@@ -224,14 +254,48 @@ export default function OrderDetailPage() {
 
   const handleCancelOrder = async () => {
     if (!window.confirm('هل أنت متأكد من رفض/إلغاء هذا الطلب واسترداد المبلغ للعميل؟')) return;
-    setActionLoading(true); setActionError(null);
-    const { error } = await supabase.rpc('cancel_order', { p_order_id: order.id });
+    setActionLoading(true);
+    setActionError(null);
+    const { error } = await supabase.rpc('cancel_order', {
+      p_order_id: order.id,
+      p_reason: isProvider ? 'رفض مقدم الخدمة الطلب' : 'ألغى العميل الطلب',
+    });
     setActionLoading(false);
-    if (error) setActionError(error.message);
+    if (error) {
+      setActionError(error.message);
+      return;
+    }
+    fetchOrderData();
+  };
+
+  const handleContact = async () => {
+    const { data: existing } = await supabase
+      .from('conversations')
+      .select('id')
+      .eq('listing_id', order.listing_id)
+      .or(
+        `and(user1_id.eq.${order.client_id},user2_id.eq.${order.provider_id}),and(user1_id.eq.${order.provider_id},user2_id.eq.${order.client_id})`
+      )
+      .maybeSingle();
+
+    if (existing) {
+      navigate(`/messages?conv=${existing.id}`);
+      return;
+    }
+
+    const otherId = isClient ? order.provider_id : order.client_id;
+    const { data: newConv } = await supabase
+      .from('conversations')
+      .insert({ listing_id: order.listing_id, user1_id: profile.id, user2_id: otherId })
+      .select('id')
+      .single();
+
+    if (newConv) navigate(`/messages?conv=${newConv.id}`);
   };
 
   const otherParty = isClient ? order.provider : order.client;
-  const activeDispute = Array.isArray(order.dispute) ? order.dispute[0] : (order.dispute as any);
+  const activeDispute = Array.isArray(order.dispute) ? order.dispute[0] : (order.dispute as Record<string, string | undefined> | undefined);
+  const completionNote = (order as unknown as { completion_note?: string | null }).completion_note;
 
   return (
     <div className="pb-24 pt-6 max-w-4xl mx-auto px-4">
@@ -244,7 +308,7 @@ export default function OrderDetailPage() {
         </span>
       </div>
 
-      {actionError && (
+      {actionError && !showDisputeModal && !showDeliverModal && (
         <div className="mb-6 rounded-2xl bg-error-50 p-4 text-sm text-error-700 flex items-center justify-between border border-error-200">
           <div className="flex items-center gap-2">
             <AlertTriangle size={18} className="shrink-0" />
@@ -269,7 +333,9 @@ export default function OrderDetailPage() {
               <span className="text-xs font-bold text-primary-600 bg-primary-50 px-2.5 py-1 rounded-md mb-2 inline-block">
                 {isClient ? 'مقدم الخدمة' : 'طالب الخدمة'}
               </span>
-              <h1 className="text-xl font-black text-slate-800">{order.listing?.service_name || 'خدمة مهارة'}</h1>
+              <Link to={`/listing/${order.listing_id}`} className="block text-xl font-black text-slate-800 hover:text-primary-600 transition-colors">
+                {order.listing?.service_name || 'خدمة مهارة'}
+              </Link>
               <p className="text-sm font-bold text-slate-500 flex items-center gap-1.5 mt-1">
                 <User size={14} /> {otherParty?.full_name}
               </p>
@@ -287,8 +353,18 @@ export default function OrderDetailPage() {
           </div>
         </div>
 
+        {/* ملاحظات التسليم إن وجدت */}
+        {completionNote && (
+          <div className="mt-5 rounded-2xl bg-primary-50/70 border border-primary-100 p-4">
+            <p className="text-xs font-black text-primary-800 flex items-center gap-1.5 mb-1">
+              <FileText size={14} /> ملاحظات تسليم العمل من مقدم الخدمة:
+            </p>
+            <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">{completionNote}</p>
+          </div>
+        )}
+
         {/* Stepper Progress Bar */}
-        {order.status !== 'cancelled' && order.status !== 'disputed' ? (
+        {order.status !== 'cancelled' && order.status !== 'disputed' && order.status !== 'refunded' ? (
           <div className="pt-6">
             <h3 className="text-xs font-bold text-slate-400 mb-4">مراحل تقدم الطلب (مزامنة تلقائية)</h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -323,18 +399,20 @@ export default function OrderDetailPage() {
           </div>
         ) : (
           <div className={`mt-6 p-4 rounded-2xl space-y-3 ${
-            order.status === 'cancelled' ? 'bg-error-50 text-error-700' : 'bg-orange-50 text-orange-800 border border-orange-200'
+            order.status === 'cancelled' || order.status === 'refunded'
+              ? 'bg-error-50 text-error-700'
+              : 'bg-orange-50 text-orange-800 border border-orange-200'
           }`}>
             <div className="flex items-center gap-3">
               <AlertCircle className="shrink-0" size={24} />
               <div>
                 <h4 className="font-bold text-sm">
-                  {order.status === 'cancelled'
+                  {order.status === 'cancelled' || order.status === 'refunded'
                     ? 'الطلب ملغي'
                     : `الطلب قيد مراجعة النزاع (رقم النزاع: #${order.id.slice(0, 8)})`}
                 </h4>
                 <p className="text-xs opacity-90">
-                  {order.status === 'cancelled'
+                  {order.status === 'cancelled' || order.status === 'refunded'
                     ? 'تم إلغاء هذا الطلب وإعادة الأموال المحجوزة.'
                     : 'تم إيقاف تحويل الأموال وتجري الآن مراجعة المشكلة من الإدارة.'}
                 </p>
@@ -372,46 +450,89 @@ export default function OrderDetailPage() {
             </h2>
 
             <div className="flex flex-wrap gap-3">
-              {/* أزرار مقدم الخدمة فقط */}
-              {isProvider && (order.status === 'new' || order.status === 'pending_payment' || order.status === 'paid' || order.status === 'waiting_for_provider') && (
-                <>
-                  <button onClick={handleStartOrder} disabled={actionLoading} className="btn-primary flex-1 sm:flex-none">
-                    {actionLoading ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} قبول الطلب وبدء العمل
-                  </button>
-                  <button onClick={handleCancelOrder} disabled={actionLoading} className="btn-ghost !bg-error-50 !text-error-600 flex-1 sm:flex-none">
-                    رفض الطلب
-                  </button>
-                </>
-              )}
-
-              {isProvider && order.status === 'in_progress' && (
-                <>
-                  <button onClick={() => setShowDeliverModal(true)} disabled={actionLoading} className="btn-primary !bg-success-600">
-                    <CheckCircle2 size={16} /> تم تسليم العمل
-                  </button>
-                  <button
-                    onClick={() => {
-                      setDisputeReason('مشكلة أثناء تنفيذ الطلب');
-                      setShowDisputeModal(true);
-                    }}
-                    disabled={actionLoading}
-                    className="btn-ghost !bg-error-50 !text-error-600"
-                  >
-                    <ShieldAlert size={16} /> فتح نزاع
-                  </button>
-                </>
-              )}
-
-              {/* أزرار العميل فقط */}
-              {isClient && (order.status === 'awaiting_customer_confirmation' || order.status === 'provider_completed') && (
-                <button onClick={() => setShowClientConfirmModal(true)} disabled={actionLoading} className="btn-primary !bg-success-600 w-full sm:w-auto">
-                  <CheckCircle2 size={16} /> تأكيد إنجاز العمل
+              {/* زر مراسلة الطرف الآخر */}
+              {(isClient || isProvider) && (
+                <button
+                  onClick={handleContact}
+                  className="btn-ghost !bg-primary-50 !text-primary-700 hover:!bg-primary-100"
+                >
+                  <MessageSquare size={16} /> مراسلة {isClient ? 'مقدم الخدمة' : 'العميل'}
                 </button>
               )}
 
-              {isClient && order.status === 'in_progress' && (
+              {/* أزرار مقدم الخدمة */}
+              {(isProvider || isAdmin) &&
+                ['new', 'pending_payment', 'paid', 'waiting_for_provider'].includes(order.status) && (
+                  <>
+                    <button onClick={handleStartOrder} disabled={actionLoading} className="btn-primary flex-1 sm:flex-none">
+                      {actionLoading ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} قبول الطلب وبدء العمل
+                    </button>
+                    <button onClick={handleCancelOrder} disabled={actionLoading} className="btn-ghost !bg-error-50 !text-error-600 flex-1 sm:flex-none">
+                      رفض الطلب
+                    </button>
+                  </>
+                )}
+
+              {(isProvider || isAdmin) && ['in_progress', 'accepted'].includes(order.status) && (
+                <>
+                  <button
+                    onClick={() => {
+                      setActionError(null);
+                      setDeliverNote('');
+                      setShowDeliverModal(true);
+                    }}
+                    disabled={actionLoading}
+                    className="btn-primary !bg-success-600"
+                  >
+                    <CheckCircle2 size={16} /> تم تسليم العمل
+                  </button>
+                  {isProvider && (
+                    <button
+                      onClick={() => {
+                        setActionError(null);
+                        setDisputeReason('مشكلة أثناء تنفيذ الطلب');
+                        setShowDisputeModal(true);
+                      }}
+                      disabled={actionLoading}
+                      className="btn-ghost !bg-error-50 !text-error-600"
+                    >
+                      <ShieldAlert size={16} /> فتح نزاع
+                    </button>
+                  )}
+                </>
+              )}
+
+              {/* أزرار العميل */}
+              {(isClient || isAdmin) &&
+                ['awaiting_customer_confirmation', 'provider_completed'].includes(order.status) && (
+                  <>
+                    <button
+                      onClick={() => setShowClientConfirmModal(true)}
+                      disabled={actionLoading}
+                      className="btn-primary !bg-success-600 w-full sm:w-auto"
+                    >
+                      <CheckCircle2 size={16} /> تأكيد إنجاز العمل
+                    </button>
+                    {isClient && (
+                      <button
+                        onClick={() => {
+                          setActionError(null);
+                          setDisputeReason('عدم مطابقة العمل المسلم للاتفاق');
+                          setShowDisputeModal(true);
+                        }}
+                        disabled={actionLoading}
+                        className="btn-ghost !bg-error-50 !text-error-600"
+                      >
+                        <ShieldAlert size={16} /> فتح نزاع
+                      </button>
+                    )}
+                  </>
+                )}
+
+              {isClient && ['in_progress', 'accepted'].includes(order.status) && (
                 <button
                   onClick={() => {
+                    setActionError(null);
                     setDisputeReason('تأخر أو مشكلة في تنفيذ الخدمة');
                     setShowDisputeModal(true);
                   }}
@@ -422,9 +543,9 @@ export default function OrderDetailPage() {
                 </button>
               )}
 
-              {isClient && (order.status === 'new' || order.status === 'pending_payment' || order.status === 'paid') && (
+              {(isClient || isAdmin) && ['new', 'pending_payment', 'paid'].includes(order.status) && (
                 <button onClick={handleCancelOrder} disabled={actionLoading} className="btn-ghost !bg-error-50 !text-error-600">
-                  إلغاء الطلب 
+                  إلغاء الطلب
                 </button>
               )}
             </div>
@@ -471,7 +592,9 @@ export default function OrderDetailPage() {
         {/* Right Column: Financial Info */}
         <div className="space-y-6">
           <div className="card p-6 bg-slate-50 border border-slate-200/60">
-            <h3 className="text-xs font-bold text-slate-400 mb-2 flex items-center gap-1.5"><Shield size={14}/> حماية الأمانة</h3>
+            <h3 className="text-xs font-bold text-slate-400 mb-2 flex items-center gap-1.5">
+              <Shield size={14} /> حماية الأمانة
+            </h3>
             <p className="text-xs text-slate-600 leading-relaxed font-bold">
               لا يتم تحويل المبلغ إلى مقدم الخدمة إلا بعد تأكيد العميل استلام الخدمة. وفي حال وجود مشكلة، يمكنك فتح نزاع لتعليق المبلغ.
             </p>
@@ -523,7 +646,21 @@ export default function OrderDetailPage() {
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl animate-scale-up" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-lg font-black text-slate-800 mb-2">تأكيد تسليم العمل</h3>
             <p className="text-xs text-slate-500 mb-4">بمجرد التأكيد، سيصل إشعار للعميل لمراجعة العمل والموافقة لتحويل رصيدك.</p>
-            <div className="flex gap-2 mt-6">
+
+            <div className="mb-4">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">ملاحظات أو رابط التسليم (اختياري)</label>
+              <textarea
+                value={deliverNote}
+                onChange={(e) => setDeliverNote(e.target.value)}
+                placeholder="اكتب ملاحظاتك للعميل أو أرفق رابط الملفات المنجزة..."
+                rows={3}
+                className="w-full rounded-2xl border border-slate-200 p-3 text-xs focus:ring-2 focus:ring-primary-500 outline-none resize-none"
+              />
+            </div>
+
+            {actionError && <p className="mb-3 text-xs text-error-600 bg-error-50 rounded-xl p-2.5">{actionError}</p>}
+
+            <div className="flex gap-2 mt-4">
               <button onClick={() => setShowDeliverModal(false)} disabled={actionLoading} className="btn-ghost flex-1 !bg-slate-100">إلغاء</button>
               <button onClick={handleDeliverOrder} disabled={actionLoading} className="btn-primary flex-1 !bg-success-600">
                 {actionLoading ? <Loader2 size={16} className="animate-spin" /> : 'تأكيد التسليم'}
@@ -535,7 +672,7 @@ export default function OrderDetailPage() {
 
       {/* 3. Modal: Open Dispute */}
       {showDisputeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => !actionLoading && setShowDisputeModal(false)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={closeDisputeModal}>
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl animate-scale-up max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-3 mb-4">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-error-100 text-error-600 shrink-0">
@@ -594,7 +731,11 @@ export default function OrderDetailPage() {
                     />
                     <button
                       type="button"
-                      onClick={() => { setEvidenceFile(null); setEvidencePreview(null); }}
+                      onClick={() => {
+                        if (evidencePreview) URL.revokeObjectURL(evidencePreview);
+                        setEvidenceFile(null);
+                        setEvidencePreview(null);
+                      }}
                       className="absolute top-3 left-3 flex h-7 w-7 items-center justify-center rounded-full bg-error-600 text-white shadow"
                       title="إزالة الصورة"
                     >
@@ -605,8 +746,10 @@ export default function OrderDetailPage() {
               </div>
             </div>
 
+            {actionError && <p className="mb-3 text-xs text-error-600 bg-error-50 rounded-xl p-2.5">{actionError}</p>}
+
             <div className="flex gap-2">
-              <button onClick={() => setShowDisputeModal(false)} disabled={actionLoading} className="btn-ghost flex-1 !bg-slate-100">تراجع</button>
+              <button onClick={closeDisputeModal} disabled={actionLoading} className="btn-ghost flex-1 !bg-slate-100">تراجع</button>
               <button onClick={handleOpenDispute} disabled={actionLoading || !disputeDetails.trim()} className="btn-primary flex-1 !bg-error-600 disabled:opacity-50">
                 {actionLoading ? <Loader2 size={16} className="animate-spin" /> : 'تأكيد فتح النزاع'}
               </button>

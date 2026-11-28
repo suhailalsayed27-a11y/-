@@ -5,16 +5,31 @@ import {
   LogOut, Menu, X, CheckCircle, XCircle, Eye, EyeOff, Trash2, Edit3, Plus,
   TrendingUp, UserCheck, Package, ArrowLeft, Search, Star, Shield, ShieldCheck,
   Megaphone, Loader2, Scale, Wallet, ArrowRightLeft, Clock, Phone, Mail, User, AlertTriangle, IdCard,
+  Briefcase, DollarSign,
   type LucideIcon
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStaticData } from '@/hooks/useStaticData';
 import Logo from '@/components/Logo';
-import type { Profile, Listing, Order, Category, City, Dispute } from '@/types';
+import type { Profile, Listing, Order, Category, City, Dispute, Review } from '@/types';
 import { formatYER } from '@/lib/commission';
 
-type Section = 'dashboard' | 'listings' | 'categories' | 'cities' | 'users' | 'providers' | 'verifications' | 'orders' | 'disputes' | 'finance' | 'homepage' | 'notifications';
+type Section =
+  | 'dashboard'
+  | 'listings'
+  | 'jobs'
+  | 'categories'
+  | 'cities'
+  | 'users'
+  | 'providers'
+  | 'verifications'
+  | 'orders'
+  | 'disputes'
+  | 'reviews'
+  | 'finance'
+  | 'homepage'
+  | 'notifications';
 
 export default function AdminPage() {
   const { profile, loading } = useAuth();
@@ -43,6 +58,7 @@ export default function AdminPage() {
   const navItems: { key: Section; label: string; icon: LucideIcon }[] = [
     { key: 'dashboard', label: 'لوحة الإحصائيات', icon: LayoutDashboard },
     { key: 'listings', label: 'الخدمات', icon: Package },
+    { key: 'jobs', label: 'الوظائف', icon: Briefcase },
     { key: 'categories', label: 'التصنيفات', icon: Tag },
     { key: 'cities', label: 'المدن', icon: MapPin },
     { key: 'users', label: 'المستخدمون', icon: Users },
@@ -50,7 +66,8 @@ export default function AdminPage() {
     { key: 'verifications', label: 'توثيق الهويات', icon: ShieldCheck },
     { key: 'orders', label: 'الطلبات', icon: ClipboardList },
     { key: 'disputes', label: 'النزاعات', icon: Scale },
-    { key: 'finance', label: 'المالية والمحافظ', icon: Wallet },
+    { key: 'reviews', label: 'التقييمات', icon: Star },
+    { key: 'finance', label: 'المالية والعمولات', icon: Wallet },
     { key: 'notifications', label: 'إرسال إشعار', icon: Megaphone },
     { key: 'homepage', label: 'الصفحة الرئيسية', icon: Settings },
   ];
@@ -76,7 +93,7 @@ export default function AdminPage() {
           <div className="px-4 py-3 border-b border-white/10">
             <div className="flex items-center gap-2 text-xs text-white/40">
               <Shield size={14} />
-              لوحة تحكم الأدمن
+              لوحة تحكم الأدمن (تحكم كامل)
             </div>
             <p className="mt-1 text-sm font-bold text-white/90 truncate">{profile.full_name}</p>
           </div>
@@ -124,7 +141,6 @@ export default function AdminPage() {
 
       {/* Main content */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top bar */}
         <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
           <div className="flex items-center justify-between px-4 h-14">
             <button onClick={() => setSidebarOpen(true)} className="lg:hidden text-slate-600">
@@ -140,6 +156,7 @@ export default function AdminPage() {
         <main className="flex-1 p-4 md:p-6">
           {section === 'dashboard' && <DashboardSection />}
           {section === 'listings' && <ListingsSection />}
+          {section === 'jobs' && <JobsSection />}
           {section === 'categories' && <CategoriesSection />}
           {section === 'cities' && <CitiesSection />}
           {section === 'users' && <UsersSection />}
@@ -147,6 +164,7 @@ export default function AdminPage() {
           {section === 'verifications' && <VerificationsSection />}
           {section === 'orders' && <OrdersSection />}
           {section === 'disputes' && <DisputesSection />}
+          {section === 'reviews' && <ReviewsSection />}
           {section === 'finance' && <FinanceSection />}
           {section === 'notifications' && <NotificationsSection />}
           {section === 'homepage' && <HomepageSection />}
@@ -159,7 +177,7 @@ export default function AdminPage() {
 // ============ DASHBOARD ============
 function DashboardSection() {
   const [stats, setStats] = useState({
-    totalUsers: 0, providers: 0, clients: 0, listings: 0, orders: 0,
+    totalUsers: 0, providers: 0, clients: 0, listings: 0, jobs: 0, orders: 0,
     pendingListings: 0, pendingProviders: 0, pendingVerifications: 0, totalWalletBalances: 0
   });
   const [categoryStats, setCategoryStats] = useState<{ name: string; count: number }[]>([]);
@@ -168,15 +186,16 @@ function DashboardSection() {
 
   useEffect(() => {
     (async () => {
-      const [usersRes, provRes, clientRes, listRes, orderRes, pendListRes, pendProvRes, pendVerifRes, walletsRes] = await Promise.all([
+      const [usersRes, provRes, clientRes, listRes, jobsRes, orderRes, pendListRes, pendProvRes, pendVerifRes, walletsRes] = await Promise.all([
         supabase.from('profiles').select('id', { count: 'exact', head: true }),
-        supabase.from('profiles').select('id', { count: 'exact', head: true }).neq('account_type', 'client'),
+        supabase.from('profiles').select('id', { count: 'exact', head: true }).neq('account_type', 'client').neq('account_type', 'business'),
         supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('account_type', 'client'),
         supabase.from('listings').select('id', { count: 'exact', head: true }),
+        supabase.from('jobs').select('id', { count: 'exact', head: true }),
         supabase.from('orders').select('id', { count: 'exact', head: true }),
         supabase.from('listings').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
-        supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('provider_status', 'pending').neq('account_type', 'client'),
-        supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('verification_status', 'pending').neq('account_type', 'client'),
+        supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('provider_status', 'pending').neq('account_type', 'client').neq('account_type', 'business'),
+        supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('verification_status', 'pending').neq('account_type', 'client').neq('account_type', 'business'),
         supabase.from('wallets').select('balance')
       ]);
 
@@ -187,6 +206,7 @@ function DashboardSection() {
         providers: provRes.count || 0,
         clients: clientRes.count || 0,
         listings: listRes.count || 0,
+        jobs: jobsRes.count || 0,
         orders: orderRes.count || 0,
         pendingListings: pendListRes.count || 0,
         pendingProviders: pendProvRes.count || 0,
@@ -222,12 +242,11 @@ function DashboardSection() {
     { label: 'الطلبات', value: stats.orders, icon: ClipboardList, color: 'from-pink-500 to-pink-600' },
     { label: 'إجمالي أموال المحافظ', value: formatYER(stats.totalWalletBalances) + ' ر.ي', icon: Wallet, color: 'from-emerald-500 to-emerald-600' },
     { label: 'الخدمات', value: stats.listings, icon: Package, color: 'from-accent-500 to-accent-600' },
-    { label: 'بانتظار المراجعة', value: stats.pendingListings, icon: TrendingUp, color: 'from-orange-500 to-orange-600' },
+    { label: 'إعلانات الوظائف', value: stats.jobs, icon: Briefcase, color: 'from-indigo-500 to-indigo-600' },
   ];
 
   return (
     <div className="space-y-6">
-      {/* Pending alerts */}
       {(stats.pendingListings > 0 || stats.pendingProviders > 0 || stats.pendingVerifications > 0) && (
         <div className="flex flex-wrap gap-3">
           {stats.pendingListings > 0 && (
@@ -251,7 +270,6 @@ function DashboardSection() {
         </div>
       )}
 
-      {/* Stat cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
         {statCards.map((s, i) => {
           const Icon = s.icon;
@@ -267,7 +285,6 @@ function DashboardSection() {
         })}
       </div>
 
-      {/* Category & City breakdown */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="card p-5">
           <h3 className="font-bold text-slate-800 mb-4">الخدمات في كل تصنيف</h3>
@@ -342,8 +359,15 @@ function ListingsSection() {
     if (status === 'published') {
       const { error } = await supabase.rpc('admin_approve_service', { p_listing_id: id });
       if (error) {
-        alert('حدث خطأ أثناء الموافقة: ' + error.message);
-        return;
+        // fallback مباشر في حال عدم توفر الدالة
+        const { error: fallbackErr } = await supabase
+          .from('listings')
+          .update({ status: 'published', rejection_reason: null })
+          .eq('id', id);
+        if (fallbackErr) {
+          alert('حدث خطأ أثناء الموافقة: ' + fallbackErr.message);
+          return;
+        }
       }
     } else {
       const { error } = await supabase.from('listings').update({ status }).eq('id', id);
@@ -387,9 +411,15 @@ function ListingsSection() {
     });
 
     if (error) {
-      setRejectSubmitting(false);
-      alert('حدث خطأ أثناء رفض الخدمة: ' + error.message);
-      return;
+      const { error: fallbackErr } = await supabase
+        .from('listings')
+        .update({ status: 'rejected', rejection_reason: reasonText })
+        .eq('id', rejectingListing.id);
+      if (fallbackErr) {
+        setRejectSubmitting(false);
+        alert('حدث خطأ أثناء رفض الخدمة: ' + fallbackErr.message);
+        return;
+      }
     }
 
     if (rejectingListing.provider_id) {
@@ -414,13 +444,21 @@ function ListingsSection() {
   };
 
   const toggleFeatured = async (l: Listing) => {
-    await supabase.from('listings').update({ featured: !l.featured }).eq('id', l.id);
+    const { error } = await supabase.from('listings').update({ featured: !l.featured }).eq('id', l.id);
+    if (error) {
+      alert('تعذر تحديث حالة التمييز: ' + error.message);
+      return;
+    }
     setListings(listings.map((item) => item.id === l.id ? { ...item, featured: !item.featured } : item));
   };
 
   const deleteListing = async (id: string) => {
-    if (!confirm('هل أنت متأكد من حذف هذه الخدمة؟')) return;
-    await supabase.from('listings').delete().eq('id', id);
+    if (!confirm('هل أنت متأكد من حذف هذه الخدمة نهائياً؟')) return;
+    const { error } = await supabase.from('listings').delete().eq('id', id);
+    if (error) {
+      alert('تعذر حذف الخدمة (قد تكون مرتبطة بطلبات قائمة): ' + error.message);
+      return;
+    }
     setListings(listings.filter((l) => l.id !== id));
   };
 
@@ -571,7 +609,7 @@ function ListingsSection() {
               <textarea
                 value={rejectionReason}
                 onChange={(e) => setRejectionReason(e.target.value)}
-                placeholder="اكتب سبب الرفض بوضوح (مثال: يرجى إضافة وصف أوضح للخدمة وتحديد السعر بدقة)..."
+                placeholder="اكتب سبب الرفض بوضوح..."
                 rows={4}
                 className="input-field resize-none"
                 autoFocus
@@ -620,32 +658,75 @@ function ListingsSection() {
 function ListingEditModal({ listing, onClose, onSaved }: { listing: Listing | null; onClose: () => void; onSaved: () => void }) {
   const { profile } = useAuth();
   const { categories, cities } = useStaticData();
+  const [providersList, setProvidersList] = useState<{ id: string; full_name: string }[]>([]);
+  const [providerId, setProviderId] = useState(listing?.provider_id || profile?.id || '');
   const [serviceName, setServiceName] = useState(listing?.service_name || '');
   const [categoryId, setCategoryId] = useState(listing?.category_id || '');
   const [city, setCity] = useState(listing?.city || 'صنعاء');
+  const [status, setStatus] = useState<string>(listing?.status || 'published');
   const [description, setDescription] = useState(listing?.description || '');
   const [price, setPrice] = useState(String(listing?.price || ''));
   const [experience, setExperience] = useState(listing?.experience || '');
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      const { data } = await supabase.from('profiles').select('id, full_name').order('full_name');
+      setProvidersList(data || []);
+    })();
+  }, []);
 
   const handleSave = async () => {
     if (!profile) return;
+    setErrorMsg(null);
+
+    const numericPrice = Number(price);
+    if (!serviceName.trim() || !categoryId) {
+      setErrorMsg('يرجى إدخال اسم الخدمة واختيار التصنيف');
+      return;
+    }
+    if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
+      setErrorMsg('يرجى إدخال سعر صحيح أكبر من صفر');
+      return;
+    }
+
     setSaving(true);
     if (listing) {
       const { error } = await supabase.from('listings').update({
-        service_name: serviceName, category_id: categoryId, city, description,
-        price: Number(price), experience,
+        provider_id: providerId || listing.provider_id,
+        service_name: serviceName.trim(),
+        category_id: categoryId,
+        city,
+        status,
+        description: description.trim() || null,
+        price: numericPrice,
+        experience: experience.trim() || null,
       }).eq('id', listing.id);
-      if (error) alert('تعذر التعديل: ' + error.message);
+
+      setSaving(false);
+      if (error) {
+        setErrorMsg('تعذر التعديل: ' + error.message);
+        return;
+      }
     } else {
       const { error } = await supabase.from('listings').insert({
-        provider_id: profile.id, category_id: categoryId,
-        service_name: serviceName, city, description,
-        price: Number(price), experience, status: 'published',
+        provider_id: providerId || profile.id,
+        category_id: categoryId,
+        service_name: serviceName.trim(),
+        city,
+        description: description.trim() || null,
+        price: numericPrice,
+        experience: experience.trim() || null,
+        status,
       });
-      if (error) alert('تعذر إضافة الخدمة: ' + error.message);
+
+      setSaving(false);
+      if (error) {
+        setErrorMsg('تعذر إضافة الخدمة: ' + error.message);
+        return;
+      }
     }
-    setSaving(false);
     onSaved();
   };
 
@@ -653,15 +734,34 @@ function ListingEditModal({ listing, onClose, onSaved }: { listing: Listing | nu
     <Modal title={listing ? 'تعديل الخدمة' : 'إضافة خدمة'} onClose={onClose}>
       <div className="space-y-3">
         <div>
+          <label className="block text-sm font-bold text-slate-700 mb-1.5">صاحب الخدمة</label>
+          <select value={providerId} onChange={(e) => setProviderId(e.target.value)} className="input-field">
+            {providersList.map((p) => (
+              <option key={p.id} value={p.id}>{p.full_name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
           <label className="block text-sm font-bold text-slate-700 mb-1.5">اسم الخدمة</label>
           <input type="text" value={serviceName} onChange={(e) => setServiceName(e.target.value)} className="input-field" />
         </div>
-        <div>
-          <label className="block text-sm font-bold text-slate-700 mb-1.5">التصنيف</label>
-          <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="input-field">
-            <option value="">اختر</option>
-            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1.5">التصنيف</label>
+            <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="input-field">
+              <option value="">اختر</option>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1.5">الحالة</label>
+            <select value={status} onChange={(e) => setStatus(e.target.value)} className="input-field">
+              <option value="published">منشورة</option>
+              <option value="pending">بانتظار المراجعة</option>
+              <option value="hidden">مخفية</option>
+              <option value="rejected">مرفوضة</option>
+            </select>
+          </div>
         </div>
         <div>
           <label className="block text-sm font-bold text-slate-700 mb-1.5">المدينة</label>
@@ -678,8 +778,8 @@ function ListingEditModal({ listing, onClose, onSaved }: { listing: Listing | nu
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1.5">السعر</label>
-            <input type="number" value={price} onChange={(e) => setPrice(e.target.value)} className="input-field" />
+            <label className="block text-sm font-bold text-slate-700 mb-1.5">السعر (ر.ي)</label>
+            <input type="number" min="1" value={price} onChange={(e) => setPrice(e.target.value)} className="input-field" />
           </div>
           <div>
             <label className="block text-sm font-bold text-slate-700 mb-1.5">الخبرة</label>
@@ -690,8 +790,289 @@ function ListingEditModal({ listing, onClose, onSaved }: { listing: Listing | nu
           <label className="block text-sm font-bold text-slate-700 mb-1.5">الوصف</label>
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className="input-field resize-none" />
         </div>
-        <button onClick={handleSave} disabled={saving || !serviceName || !categoryId} className="btn-primary w-full">
+        {errorMsg && (
+          <div className="rounded-xl bg-error-50 px-4 py-2.5 text-xs font-bold text-error-700">
+            {errorMsg}
+          </div>
+        )}
+        <button onClick={handleSave} disabled={saving || !serviceName.trim() || !categoryId || !price} className="btn-primary w-full">
           {saving ? 'جاري الحفظ...' : 'حفظ'}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+// ============ JOBS MANAGEMENT (إضافة، تعديل، حذف، وتفعيل/إغلاق) ============
+const JOB_TYPE_LABELS: Record<string, string> = {
+  part_time: 'دوام جزئي',
+  full_time: 'دوام كامل',
+  shift: 'نظام ورديات',
+  temporary: 'عمل مؤقت',
+};
+
+function JobsSection() {
+  const { profile } = useAuth();
+  const { cities } = useStaticData();
+  const [jobs, setJobs] = useState<any[]>([]);
+  const [businesses, setBusinesses] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<'all' | 'published' | 'closed'>('all');
+  const [editingJob, setEditingJob] = useState<any | null>(null);
+  const [showAddJob, setShowAddJob] = useState(false);
+
+  const fetchJobs = async () => {
+    setLoading(true);
+    const [{ data: jobsData }, { data: bizData }] = await Promise.all([
+      supabase
+        .from('jobs')
+        .select('*, business:profiles!jobs_business_id_fkey(id, full_name, business_name, city, is_verified), applications:job_applications(id)')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('profiles')
+        .select('id, full_name, business_name')
+        .order('created_at', { ascending: false }),
+    ]);
+    setJobs(jobsData || []);
+    setBusinesses(bizData || []);
+    setLoading(false);
+  };
+
+  useEffect(() => { fetchJobs(); }, []);
+
+  const toggleJobStatus = async (jobId: string, currentStatus: string) => {
+    const nextStatus = currentStatus === 'published' ? 'closed' : 'published';
+    const { error } = await supabase.from('jobs').update({ status: nextStatus }).eq('id', jobId);
+    if (error) {
+      alert('تعذر تحديث حالة الوظيفة: ' + error.message);
+      return;
+    }
+    setJobs(jobs.map((j) => (j.id === jobId ? { ...j, status: nextStatus } : j)));
+  };
+
+  const deleteJob = async (jobId: string) => {
+    if (!confirm('هل أنت متأكد من حذف إعلان الوظيفة نهائياً؟')) return;
+    const { error } = await supabase.from('jobs').delete().eq('id', jobId);
+    if (error) {
+      alert('تعذر حذف الوظيفة: ' + error.message);
+      return;
+    }
+    setJobs(jobs.filter((j) => j.id !== jobId));
+  };
+
+  const filtered = filter === 'all' ? jobs : jobs.filter((j) => j.status === filter);
+
+  if (loading) return <LoadingSpinner />;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-2 overflow-x-auto no-scrollbar">
+          {[
+            { key: 'all', label: `الكل (${jobs.length})` },
+            { key: 'published', label: `نشطة (${jobs.filter((j) => j.status === 'published').length})` },
+            { key: 'closed', label: `مغلقة (${jobs.filter((j) => j.status === 'closed').length})` },
+          ].map((f) => (
+            <button
+              key={f.key}
+              onClick={() => setFilter(f.key as typeof filter)}
+              className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold transition-colors ${
+                filter === f.key ? 'bg-primary-600 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        <button onClick={() => setShowAddJob(true)} className="btn-primary !py-2 !text-sm">
+          <Plus size={18} /> إضافة وظيفة
+        </button>
+      </div>
+
+      <div className="space-y-3">
+        {filtered.map((job) => {
+          const appsCount = Array.isArray(job.applications) ? job.applications.length : 0;
+          const businessName = job.business?.business_name || job.business?.full_name || 'منشأة';
+          return (
+            <div key={job.id} className="card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <p className="font-bold text-slate-800">{job.title}</p>
+                  <span className={`badge ${job.status === 'published' ? 'bg-success-100 text-success-700' : 'bg-slate-200 text-slate-600'}`}>
+                    {job.status === 'published' ? 'نشط' : 'مغلق'}
+                  </span>
+                  <span className="badge bg-amber-50 text-amber-800">
+                    {JOB_TYPE_LABELS[job.job_type] || job.job_type}
+                  </span>
+                  <span className="badge bg-blue-50 text-blue-700">
+                    {appsCount} متقدم
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-1">
+                  المنشأة: <strong className="text-slate-700">{businessName}</strong> • {job.city}{job.district ? ` - ${job.district}` : ''}
+                  {job.salary_text ? ` • الراتب: ${job.salary_text}` : ''}
+                </p>
+                {job.description && (
+                  <p className="text-xs text-slate-400 mt-1 line-clamp-2">{job.description}</p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => toggleJobStatus(job.id, job.status)}
+                  className="btn-ghost !bg-slate-100 !px-3 !py-1.5 !text-xs font-bold"
+                >
+                  {job.status === 'published' ? 'إغلاق' : 'تفعيل'}
+                </button>
+                <button
+                  onClick={() => setEditingJob(job)}
+                  className="btn-ghost !bg-blue-50 !text-blue-600 !px-2.5 !py-1.5"
+                  title="تعديل الوظيفة"
+                >
+                  <Edit3 size={16} />
+                </button>
+                <button
+                  onClick={() => deleteJob(job.id)}
+                  className="btn-ghost !bg-error-50 !text-error-600 !px-2.5 !py-1.5"
+                  title="حذف الوظيفة"
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            </div>
+          );
+        })}
+        {filtered.length === 0 && <EmptyState text="لا توجد إعلانات وظائف" />}
+      </div>
+
+      {(editingJob || showAddJob) && (
+        <JobEditModal
+          job={editingJob}
+          businesses={businesses}
+          cities={cities}
+          defaultBusinessId={profile?.id || ''}
+          onClose={() => { setEditingJob(null); setShowAddJob(false); }}
+          onSaved={() => { setEditingJob(null); setShowAddJob(false); fetchJobs(); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function JobEditModal({
+  job,
+  businesses,
+  cities,
+  defaultBusinessId,
+  onClose,
+  onSaved,
+}: {
+  job: any | null;
+  businesses: any[];
+  cities: City[];
+  defaultBusinessId: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [businessId, setBusinessId] = useState(job?.business_id || defaultBusinessId);
+  const [title, setTitle] = useState(job?.title || '');
+  const [jobType, setJobType] = useState(job?.job_type || 'full_time');
+  const [city, setCity] = useState(job?.city || 'صنعاء');
+  const [district, setDistrict] = useState(job?.district || '');
+  const [salaryText, setSalaryText] = useState(job?.salary_text || '');
+  const [description, setDescription] = useState(job?.description || '');
+  const [status, setStatus] = useState(job?.status || 'published');
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleSave = async () => {
+    setErrorMsg(null);
+    if (!title.trim() || !businessId) {
+      setErrorMsg('يرجى إدخال مسمى الوظيفة واختيار المنشأة');
+      return;
+    }
+
+    setSaving(true);
+    const payload = {
+      business_id: businessId,
+      title: title.trim(),
+      job_type: jobType,
+      city,
+      district: district.trim() || null,
+      salary_text: salaryText.trim() || null,
+      description: description.trim() || null,
+      status,
+    };
+
+    const { error } = job
+      ? await supabase.from('jobs').update(payload).eq('id', job.id)
+      : await supabase.from('jobs').insert(payload);
+
+    setSaving(false);
+    if (error) {
+      setErrorMsg(error.message);
+      return;
+    }
+    onSaved();
+  };
+
+  return (
+    <Modal title={job ? 'تعديل الوظيفة' : 'إضافة وظيفة جديدة'} onClose={onClose}>
+      <div className="space-y-3">
+        <div>
+          <label className="block text-sm font-bold text-slate-700 mb-1.5">المنشأة / صاحب العمل *</label>
+          <select value={businessId} onChange={(e) => setBusinessId(e.target.value)} className="input-field">
+            {businesses.map((b) => (
+              <option key={b.id} value={b.id}>{b.business_name || b.full_name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm font-bold text-slate-700 mb-1.5">المسمى الوظيفي *</label>
+          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="مثال: باريستا محترف، كاشير..." className="input-field" />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1.5">نوع الدوام</label>
+            <select value={jobType} onChange={(e) => setJobType(e.target.value)} className="input-field">
+              <option value="full_time">دوام كامل</option>
+              <option value="part_time">دوام جزئي</option>
+              <option value="shift">نظام ورديات</option>
+              <option value="temporary">عمل مؤقت</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1.5">الحالة</label>
+            <select value={status} onChange={(e) => setStatus(e.target.value)} className="input-field">
+              <option value="published">نشط</option>
+              <option value="closed">مغلق</option>
+            </select>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1.5">المدينة</label>
+            <select value={city} onChange={(e) => setCity(e.target.value)} className="input-field">
+              {cities.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1.5">الحي / المنطقة</label>
+            <input type="text" value={district} onChange={(e) => setDistrict(e.target.value)} className="input-field" />
+          </div>
+        </div>
+        <div>
+          <label className="block text-sm font-bold text-slate-700 mb-1.5">الراتب / المزايا</label>
+          <input type="text" value={salaryText} onChange={(e) => setSalaryText(e.target.value)} placeholder="مثال: 80,000 ر.ي شهرياً" className="input-field" />
+        </div>
+        <div>
+          <label className="block text-sm font-bold text-slate-700 mb-1.5">وصف الوظيفة والمتطلبات</label>
+          <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className="input-field resize-none" />
+        </div>
+        {errorMsg && <div className="rounded-xl bg-error-50 px-4 py-2 text-xs font-bold text-error-700">{errorMsg}</div>}
+        <button onClick={handleSave} disabled={saving || !title.trim()} className="btn-primary w-full">
+          {saving ? 'جاري الحفظ...' : 'حفظ الوظيفة'}
         </button>
       </div>
     </Modal>
@@ -966,20 +1347,36 @@ function CitiesSection() {
   const addCity = async () => {
     if (!newCity.trim()) return;
     const maxOrder = cities.length;
-    await supabase.from('cities').insert({ name: newCity, sort_order: maxOrder + 1 });
+    const { error } = await supabase.from('cities').insert({ name: newCity.trim(), sort_order: maxOrder + 1 });
+    if (error) {
+      alert('تعذر إضافة المدينة: ' + error.message);
+      return;
+    }
     setNewCity('');
     reload();
   };
 
   const updateCity = async (id: string, name: string) => {
-    await supabase.from('cities').update({ name }).eq('id', id);
+    if (!name.trim()) {
+      setEditing(null);
+      return;
+    }
+    const { error } = await supabase.from('cities').update({ name: name.trim() }).eq('id', id);
+    if (error) {
+      alert('تعذر تعديل المدينة: ' + error.message);
+      return;
+    }
     reload();
     setEditing(null);
   };
 
   const deleteCity = async (id: string) => {
     if (!confirm('هل أنت متأكد من حذف هذه المدينة؟')) return;
-    await supabase.from('cities').delete().eq('id', id);
+    const { error } = await supabase.from('cities').delete().eq('id', id);
+    if (error) {
+      alert('تعذر حذف المدينة: ' + error.message);
+      return;
+    }
     reload();
   };
 
@@ -1039,24 +1436,29 @@ function CitiesSection() {
   );
 }
 
-// ============ USERS ============
+// ============ USERS (مع تعديل شامل لكل مستخدم وصلاحياته) ============
 function UsersSection() {
   const { profile: currentAdmin } = useAuth();
-  const [users, setUsers] = useState<(Profile & { is_verified?: boolean; auth_user_id?: string })[]>([]);
+  const { cities } = useStaticData();
+  const [users, setUsers] = useState<(Profile & { is_verified?: boolean; auth_user_id?: string; business_name?: string | null; business_type?: string | null; district?: string | null })[]>([]);
   const [wallets, setWallets] = useState<{ user_id: string; balance: number }[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [editingUser, setEditingUser] = useState<any | null>(null);
+
+  const loadUsers = async () => {
+    setLoading(true);
+    const [{ data: usersData }, { data: walletsData }] = await Promise.all([
+      supabase.from('profiles').select('*').order('created_at', { ascending: false }),
+      supabase.from('wallets').select('user_id, balance'),
+    ]);
+    setUsers((usersData as any[]) || []);
+    setWallets(walletsData || []);
+    setLoading(false);
+  };
 
   useEffect(() => {
-    (async () => {
-      const [{ data: usersData }, { data: walletsData }] = await Promise.all([
-        supabase.from('profiles').select('*').order('created_at', { ascending: false }),
-        supabase.from('wallets').select('user_id, balance'),
-      ]);
-      setUsers((usersData as (Profile & { is_verified?: boolean; auth_user_id?: string })[]) || []);
-      setWallets(walletsData || []);
-      setLoading(false);
-    })();
+    loadUsers();
   }, []);
 
   const toggleDisable = async (u: Profile) => {
@@ -1080,8 +1482,13 @@ function UsersSection() {
     setUsers(users.filter((u) => u.id !== id));
   };
 
+  const q = search.trim().toLowerCase();
   const filtered = users.filter((u) =>
-    !search || u.full_name.includes(search) || u.email.includes(search)
+    !q ||
+    u.full_name.toLowerCase().includes(q) ||
+    (u.business_name && u.business_name.toLowerCase().includes(q)) ||
+    u.email.toLowerCase().includes(q) ||
+    (u.phone && u.phone.includes(q))
   );
 
   if (loading) return <LoadingSpinner />;
@@ -1094,7 +1501,7 @@ function UsersSection() {
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="ابحث عن مستخدم..."
+          placeholder="ابحث بالاسم، اسم المنشأة، البريد، أو الهاتف..."
           className="input-field !pr-11"
         />
       </div>
@@ -1104,7 +1511,7 @@ function UsersSection() {
           <thead className="bg-slate-50 text-slate-500 text-right">
             <tr>
               <th className="px-4 py-3 font-bold">الاسم</th>
-              <th className="px-4 py-3 font-bold hidden sm:table-cell">البريد</th>
+              <th className="px-4 py-3 font-bold hidden sm:table-cell">البريد / الهاتف</th>
               <th className="px-4 py-3 font-bold">النوع</th>
               <th className="px-4 py-3 font-bold">رصيد المحفظة</th>
               <th className="px-4 py-3 font-bold">الحالة</th>
@@ -1115,6 +1522,7 @@ function UsersSection() {
             {filtered.map((u) => {
               const wallet = wallets.find((w) => w.user_id === u.id || (u.auth_user_id && w.user_id === u.auth_user_id));
               const isSelf = u.id === currentAdmin?.id;
+              const accountType = u.account_type as string;
               return (
                 <tr key={u.id} className="hover:bg-slate-50">
                   <td className="px-4 py-3">
@@ -1126,19 +1534,41 @@ function UsersSection() {
                           {u.full_name.charAt(0)}
                         </div>
                       )}
-                      <span className="font-bold text-slate-800">{u.full_name}</span>
+                      <div>
+                        <span className="font-bold text-slate-800">{u.business_name || u.full_name}</span>
+                        {u.business_name && (
+                          <p className="text-[11px] text-slate-400">المسؤول: {u.full_name}</p>
+                        )}
+                      </div>
                       {u.is_verified && (
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-700">
                           <ShieldCheck size={11} /> موثق
                         </span>
                       )}
-                      {u.is_admin && <Shield size={14} className="text-primary-500" />}
+                      {u.is_admin && (<span title="أدمن"><Shield size={14} className="text-primary-500" /></span>)}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-slate-500 hidden sm:table-cell" dir="ltr">{u.email}</td>
+                  <td className="px-4 py-3 text-slate-500 hidden sm:table-cell" dir="ltr">
+                    <div>{u.email}</div>
+                    {u.phone && <div className="text-xs text-slate-400">{u.phone}</div>}
+                  </td>
                   <td className="px-4 py-3">
-                    <span className={`badge ${u.account_type === 'provider' ? 'bg-primary-50 text-primary-700' : u.account_type === 'client' ? 'bg-blue-50 text-blue-700' : 'bg-accent-50 text-accent-700'}`}>
-                      {u.account_type === 'provider' ? 'مقدم' : u.account_type === 'client' ? 'عميل' : 'مقدم وعميل'}
+                    <span className={`badge ${
+                      accountType === 'business'
+                        ? 'bg-indigo-50 text-indigo-700'
+                        : accountType === 'provider'
+                        ? 'bg-primary-50 text-primary-700'
+                        : accountType === 'client'
+                        ? 'bg-blue-50 text-blue-700'
+                        : 'bg-accent-50 text-accent-700'
+                    }`}>
+                      {accountType === 'business'
+                        ? 'منشأة / شركة'
+                        : accountType === 'provider'
+                        ? 'مقدم'
+                        : accountType === 'client'
+                        ? 'عميل'
+                        : 'مقدم وعميل'}
                     </span>
                   </td>
                   <td className="px-4 py-3 font-black text-emerald-600">
@@ -1152,22 +1582,29 @@ function UsersSection() {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    {isSelf ? (
-                      <span className="text-xs font-bold text-slate-400">حسابك الحالي</span>
-                    ) : (
-                      <div className="flex gap-1.5">
-                        <button
-                          onClick={() => toggleDisable(u)}
-                          className={`btn-ghost !px-2.5 !py-1.5 ${u.is_disabled ? '!bg-success-50 !text-success-600' : '!bg-accent-50 !text-accent-600'}`}
-                          title={u.is_disabled ? 'تفعيل' : 'تعطيل'}
-                        >
-                          {u.is_disabled ? <CheckCircle size={16} /> : <EyeOff size={16} />}
-                        </button>
-                        <button onClick={() => deleteUser(u.id)} className="btn-ghost !bg-error-50 !text-error-600 !px-2.5 !py-1.5" title="حذف">
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    )}
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => setEditingUser(u)}
+                        className="btn-ghost !bg-blue-50 !text-blue-600 !px-2.5 !py-1.5"
+                        title="تعديل بيانات وصلاحيات المستخدم"
+                      >
+                        <Edit3 size={16} />
+                      </button>
+                      {!isSelf && (
+                        <>
+                          <button
+                            onClick={() => toggleDisable(u)}
+                            className={`btn-ghost !px-2.5 !py-1.5 ${u.is_disabled ? '!bg-success-50 !text-success-600' : '!bg-accent-50 !text-accent-600'}`}
+                            title={u.is_disabled ? 'تفعيل' : 'تعطيل'}
+                          >
+                            {u.is_disabled ? <CheckCircle size={16} /> : <EyeOff size={16} />}
+                          </button>
+                          <button onClick={() => deleteUser(u.id)} className="btn-ghost !bg-error-50 !text-error-600 !px-2.5 !py-1.5" title="حذف">
+                            <Trash2 size={16} />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );
@@ -1176,7 +1613,149 @@ function UsersSection() {
         </table>
         {filtered.length === 0 && <div className="p-8 text-center text-slate-400">لا توجد نتائج</div>}
       </div>
+
+      {editingUser && (
+        <UserEditModal
+          user={editingUser}
+          cities={cities}
+          isSelf={editingUser.id === currentAdmin?.id}
+          onClose={() => setEditingUser(null)}
+          onSaved={() => { setEditingUser(null); loadUsers(); }}
+        />
+      )}
     </div>
+  );
+}
+
+function UserEditModal({
+  user,
+  cities,
+  isSelf,
+  onClose,
+  onSaved,
+}: {
+  user: any;
+  cities: City[];
+  isSelf: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [fullName, setFullName] = useState(user.full_name || '');
+  const [businessName, setBusinessName] = useState(user.business_name || '');
+  const [phone, setPhone] = useState(user.phone || '');
+  const [city, setCity] = useState(user.city || '');
+  const [accountType, setAccountType] = useState(user.account_type || 'both');
+  const [isVerified, setIsVerified] = useState(Boolean(user.is_verified || user.provider_verified));
+  const [isAdmin, setIsAdmin] = useState(Boolean(user.is_admin));
+  const [isDisabled, setIsDisabled] = useState(Boolean(user.is_disabled));
+  const [bio, setBio] = useState(user.bio || '');
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleSave = async () => {
+    if (!fullName.trim()) {
+      setErrorMsg('يرجى إدخال الاسم');
+      return;
+    }
+    setSaving(true);
+    setErrorMsg(null);
+
+    const { error } = await supabase
+      .from('profiles')
+      .update({
+        full_name: fullName.trim(),
+        business_name: accountType === 'business' ? (businessName.trim() || null) : null,
+        phone: phone.trim() || null,
+        city: city || null,
+        account_type: accountType,
+        is_verified: isVerified,
+        provider_verified: isVerified,
+        verification_status: isVerified ? 'verified' : 'unverified',
+        is_admin: isSelf ? true : isAdmin,
+        is_disabled: isSelf ? false : isDisabled,
+        bio: bio.trim() || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', user.id);
+
+    setSaving(false);
+    if (error) {
+      setErrorMsg(error.message);
+      return;
+    }
+    onSaved();
+  };
+
+  return (
+    <Modal title="تعديل بيانات وصلاحيات المستخدم" onClose={onClose}>
+      <div className="space-y-3">
+        <div>
+          <label className="block text-sm font-bold text-slate-700 mb-1">الاسم الكامل / المسؤول *</label>
+          <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} className="input-field" />
+        </div>
+
+        {accountType === 'business' && (
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1">اسم المنشأة / الشركة</label>
+            <input type="text" value={businessName} onChange={(e) => setBusinessName(e.target.value)} className="input-field" />
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1">نوع الحساب</label>
+            <select value={accountType} onChange={(e) => setAccountType(e.target.value)} className="input-field">
+              <option value="both">مقدم وعميل (فرد)</option>
+              <option value="provider">مقدم خدمة</option>
+              <option value="client">عميل</option>
+              <option value="business">منشأة / شركة</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1">المدينة</label>
+            <select value={city} onChange={(e) => setCity(e.target.value)} className="input-field">
+              <option value="">غير محدد</option>
+              {cities.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-sm font-bold text-slate-700 mb-1">رقم الهاتف</label>
+          <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="input-field" dir="ltr" />
+        </div>
+
+        <div>
+          <label className="block text-sm font-bold text-slate-700 mb-1">النبذة</label>
+          <textarea value={bio} onChange={(e) => setBio(e.target.value)} rows={2} className="input-field resize-none" />
+        </div>
+
+        <div className="rounded-xl bg-slate-50 p-3 space-y-2.5 border border-slate-100">
+          <label className="flex items-center justify-between text-sm font-bold text-slate-700 cursor-pointer">
+            <span>حساب موثق (شارة موثق)</span>
+            <input type="checkbox" checked={isVerified} onChange={(e) => setIsVerified(e.target.checked)} className="h-4 w-4 accent-primary-600" />
+          </label>
+          {!isSelf && (
+            <>
+              <label className="flex items-center justify-between text-sm font-bold text-slate-700 cursor-pointer">
+                <span>صلاحية أدمن (مدير للمنصة)</span>
+                <input type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} className="h-4 w-4 accent-primary-600" />
+              </label>
+              <label className="flex items-center justify-between text-sm font-bold text-error-600 cursor-pointer">
+                <span>تعطيل الحساب (إيقاف مؤقت)</span>
+                <input type="checkbox" checked={isDisabled} onChange={(e) => setIsDisabled(e.target.checked)} className="h-4 w-4 accent-error-600" />
+              </label>
+            </>
+          )}
+        </div>
+
+        {errorMsg && <div className="rounded-xl bg-error-50 px-4 py-2 text-xs font-bold text-error-700">{errorMsg}</div>}
+
+        <button onClick={handleSave} disabled={saving} className="btn-primary w-full">
+          {saving ? 'جاري الحفظ...' : 'حفظ التعديلات'}
+        </button>
+      </div>
+    </Modal>
   );
 }
 
@@ -1192,6 +1771,7 @@ function ProvidersSection() {
         .from('profiles')
         .select('*')
         .neq('account_type', 'client')
+        .neq('account_type', 'business')
         .order('created_at', { ascending: false });
       setProviders((data as (Profile & { is_verified?: boolean; verification_status?: string })[]) || []);
       setLoading(false);
@@ -1199,7 +1779,7 @@ function ProvidersSection() {
   }, []);
 
   const updateStatus = async (id: string, status: string, verified: boolean) => {
-    await supabase
+    const { error } = await supabase
       .from('profiles')
       .update({
         provider_status: status,
@@ -1208,6 +1788,21 @@ function ProvidersSection() {
         verification_status: verified ? 'verified' : 'rejected',
       })
       .eq('id', id);
+
+    if (error) {
+      alert('حدث خطأ أثناء تحديث الحالة: ' + error.message);
+      return;
+    }
+
+    await supabase.from('notifications').insert({
+      user_id: id,
+      type: 'system',
+      title: verified ? 'تم قبول وتوثيق حسابك كمقدم خدمة ✓' : 'تم رفض طلب اعتماد مقدم الخدمة',
+      body: verified
+        ? 'تم اعتماد حسابك وتفعيل شارة (موثق) بجانب اسمك في المنصة.'
+        : 'يرجى مراجعة بيانات ملفك الشخصي وإعادة المحاولة.',
+      link: '/profile',
+    });
 
     setProviders(
       providers.map((p) =>
@@ -1343,6 +1938,7 @@ function VerificationsSection() {
       .from('profiles')
       .select('id, full_name, email, phone, city, district, bio, experience_years, id_front_url, id_back_url, verification_status, is_verified, created_at')
       .neq('account_type', 'client')
+      .neq('account_type', 'business')
       .order('created_at', { ascending: false });
 
     setItems((data as VerifiableProfile[]) || []);
@@ -1550,7 +2146,6 @@ function VerificationsSection() {
         {filtered.length === 0 && <EmptyState text="لا توجد طلبات توثيق في هذا القسم" />}
       </div>
 
-      {/* نافذة معاينة صور البطاقة الشخصية */}
       {viewingDocs && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
@@ -1623,7 +2218,6 @@ function VerificationsSection() {
         </div>
       )}
 
-      {/* نافذة رفض التوثيق مع سبب */}
       {rejectTarget && (
         <Modal
           title="رفض طلب التوثيق"
@@ -1705,13 +2299,35 @@ function OrdersSection() {
     const { error } = await supabase.rpc('admin_update_order_status', {
       p_order_id: orderId, p_status: newStatus, p_reason: reason,
     });
-    if (error) { alert(error.message); return; }
+    if (error) {
+      const { error: fallbackErr } = await supabase.from('orders').update({ status: newStatus }).eq('id', orderId);
+      if (fallbackErr) {
+        alert(fallbackErr.message);
+        return;
+      }
+    }
     loadOrders();
   };
 
+  const handleDeleteOrder = async (orderId: string) => {
+    if (!confirm('هل أنت متأكد من حذف هذا الطلب نهائياً؟')) return;
+    const { error } = await supabase.from('orders').delete().eq('id', orderId);
+    if (error) {
+      alert('تعذر حذف الطلب: ' + error.message);
+      return;
+    }
+    setOrders(orders.filter((o) => o.id !== orderId));
+  };
+
+  const q = search.trim().toLowerCase();
   const filtered = orders.filter((o) => {
     const matchFilter = filter === 'all' || o.status === filter;
-    const matchSearch = !search || o.id.includes(search) || o.listing?.service_name?.includes(search);
+    const matchSearch =
+      !q ||
+      o.id.toLowerCase().includes(q) ||
+      o.listing?.service_name?.toLowerCase().includes(q) ||
+      o.client?.full_name?.toLowerCase().includes(q) ||
+      o.provider?.full_name?.toLowerCase().includes(q);
     return matchFilter && matchSearch;
   });
 
@@ -1723,7 +2339,7 @@ function OrdersSection() {
         type="text"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        placeholder="بحث برقم الطلب أو اسم الخدمة..."
+        placeholder="بحث برقم الطلب، اسم الخدمة، العميل، أو مقدم الخدمة..."
         className="input-field"
       />
 
@@ -1766,7 +2382,7 @@ function OrdersSection() {
                   <span className="text-xs font-bold text-primary-600">{formatYER(o.service_price)} ر.ي</span>
                 </div>
               </div>
-              <div className="flex flex-col items-end gap-2 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 <div className="text-left text-xs text-slate-400" dir="ltr">
                   <p>#{o.id.slice(0, 8)}</p>
                   <p>عمولة: {formatYER(o.mahra_revenue)}</p>
@@ -1785,12 +2401,91 @@ function OrdersSection() {
                   <option value="disputed">نزاع</option>
                   <option value="confirmation_expired">انتهت المهلة</option>
                 </select>
+                <button
+                  onClick={() => handleDeleteOrder(o.id)}
+                  className="btn-ghost !bg-error-50 !text-error-600 !px-2.5 !py-1.5"
+                  title="حذف الطلب"
+                >
+                  <Trash2 size={15} />
+                </button>
               </div>
             </div>
           </div>
         ))}
         {filtered.length === 0 && <EmptyState text="لا توجد طلبات" />}
       </div>
+    </div>
+  );
+}
+
+// ============ REVIEWS (إدارة التقييمات وحذفها) ============
+function ReviewsSection() {
+  const [reviews, setReviews] = useState<(Review & { listing?: { service_name: string } })[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadReviews = async () => {
+    setLoading(true);
+    const { data } = await supabase
+      .from('reviews')
+      .select('*, listing:listings(service_name)')
+      .order('created_at', { ascending: false });
+    setReviews((data as any[]) || []);
+    setLoading(false);
+  };
+
+  useEffect(() => { loadReviews(); }, []);
+
+  const deleteReview = async (id: string) => {
+    if (!confirm('هل أنت متأكد من حذف هذا التقييم؟')) return;
+    const { error } = await supabase.from('reviews').delete().eq('id', id);
+    if (error) {
+      alert('تعذر حذف التقييم: ' + error.message);
+      return;
+    }
+    setReviews(reviews.filter((r) => r.id !== id));
+  };
+
+  if (loading) return <LoadingSpinner />;
+
+  return (
+    <div className="space-y-4">
+      <h2 className="font-bold text-slate-800">التقييمات والمراجعات ({reviews.length})</h2>
+      {reviews.length === 0 ? (
+        <EmptyState text="لا توجد تقييمات مسجلة" />
+      ) : (
+        <div className="space-y-3">
+          {reviews.map((rev) => (
+            <div key={rev.id} className="card p-4 flex items-start justify-between gap-4">
+              <div className="space-y-1 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-bold text-slate-800">{rev.client_name}</span>
+                  <div className="flex items-center gap-0.5">
+                    {[1, 2, 3, 4, 5].map((i) => (
+                      <Star
+                        key={i}
+                        size={14}
+                        className={i <= rev.rating ? 'fill-amber-400 text-amber-400' : 'fill-slate-200 text-slate-200'}
+                      />
+                    ))}
+                  </div>
+                  {rev.listing?.service_name && (
+                    <span className="badge bg-primary-50 text-primary-700">{rev.listing.service_name}</span>
+                  )}
+                </div>
+                {rev.comment && <p className="text-sm text-slate-600">{rev.comment}</p>}
+                <p className="text-xs text-slate-400">{new Date(rev.created_at).toLocaleDateString('ar-EG')}</p>
+              </div>
+              <button
+                onClick={() => deleteReview(rev.id)}
+                className="btn-ghost !bg-error-50 !text-error-600 !px-2.5 !py-1.5 shrink-0"
+                title="حذف التقييم"
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -1832,7 +2527,6 @@ function DisputesSection() {
       .order('created_at', { ascending: false });
 
     if (error || !rawDisputes) {
-      console.error('Error loading disputes:', error);
       setLoading(false);
       return;
     }
@@ -2210,14 +2904,14 @@ function DisputesSection() {
                   <div>
                     <p className="font-bold text-slate-700">3. تاريخ ووقت قبول مقدم الخدمة للطلب</p>
                     <p className="text-slate-500">
-                      {info.acceptedAt ? formatDateTime(info.acceptedAt) : 'لم يُسجل قبول (حدث النزاع قبل القبول أو لم يُحفظ في السجل)'}
+                      {info.acceptedAt ? formatDateTime(info.acceptedAt) : 'لم يُسجل قبول'}
                     </p>
                   </div>
 
                   <div>
                     <p className="font-bold text-slate-700">4. تاريخ ووقت تسليم الخدمة</p>
                     <p className="text-slate-500">
-                      {info.deliveredAt ? formatDateTime(info.deliveredAt) : 'لم يتم التسليم بعد (حدث النزاع قبل مرحلة التسليم)'}
+                      {info.deliveredAt ? formatDateTime(info.deliveredAt) : 'لم يتم التسليم بعد'}
                     </p>
                   </div>
 
@@ -2299,9 +2993,10 @@ function DisputesSection() {
   );
 }
 
-// ============ FINANCE & WALLETS ============
+// ============ FINANCE, COMMISSIONS & WALLETS (مع تعديل الرصيد يدوياً ونسب العمولات) ============
 function FinanceSection() {
   const [tab, setTab] = useState<'overview' | 'wallets' | 'transactions'>('overview');
+  const [walletSearch, setWalletSearch] = useState('');
 
   const [stats, setStats] = useState({
     totalOrderValue: 0, totalCustomerFees: 0, totalProviderFees: 0,
@@ -2318,50 +3013,71 @@ function FinanceSection() {
   const [transactions, setTransactions] = useState<any[]>([]);
   const [profiles, setProfiles] = useState<any[]>([]);
 
+  // تعديل رصيد محفظة مستخدم يدوياً
+  const [adjustWalletUser, setAdjustWalletUser] = useState<any | null>(null);
+  const [adjustType, setAdjustType] = useState<'deposit' | 'withdrawal'>('deposit');
+  const [adjustAmount, setAdjustAmount] = useState('');
+  const [adjusting, setAdjusting] = useState(false);
+
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  const loadFinanceData = async () => {
+    setLoading(true);
+    const { data: orders } = await supabase.from('orders').select('service_price, customer_fee, provider_fee, mahra_revenue, status');
+    const all = orders || [];
+    const completed = all.filter((o: { status: string }) => o.status === 'completed');
+    const cancelled = all.filter((o: { status: string }) => o.status === 'cancelled');
+    const disputed = all.filter((o: { status: string }) => o.status === 'disputed');
+    const totalValue = all.reduce((s: number, o: { service_price: number }) => s + Number(o.service_price), 0);
+    const totalCustFees = all.reduce((s: number, o: { customer_fee: number }) => s + Number(o.customer_fee), 0);
+    const totalProvFees = all.reduce((s: number, o: { provider_fee: number }) => s + Number(o.provider_fee), 0);
+    const totalMahra = all.reduce((s: number, o: { mahra_revenue: number }) => s + Number(o.mahra_revenue), 0);
+
+    const { data: cs } = await supabase.from('commission_settings').select('*').eq('id', 1).maybeSingle();
+    if (cs) setSettings(cs as typeof settings);
+
+    const [{ data: wData }, { data: tData }, { data: pData }] = await Promise.all([
+      supabase.from('wallets').select('*'),
+      supabase.from('wallet_transactions').select('*').order('created_at', { ascending: false }),
+      supabase.from('profiles').select('id, auth_user_id, full_name, business_name, email')
+    ]);
+
+    const totalWalletBalances = (wData || []).reduce((sum, w) => sum + Number(w.balance), 0);
+
+    setWallets(wData || []);
+    setTransactions(tData || []);
+    setProfiles(pData || []);
+
+    setStats({
+      totalOrderValue: totalValue, totalCustomerFees: totalCustFees, totalProviderFees: totalProvFees,
+      mahraRevenue: totalMahra, completedCount: completed.length, cancelledCount: cancelled.length,
+      disputedCount: disputed.length, totalOrders: all.length,
+      avgOrderValue: all.length > 0 ? totalValue / all.length : 0,
+      totalWalletBalances
+    });
+
+    setLoading(false);
+  };
+
   useEffect(() => {
-    (async () => {
-      const { data: orders } = await supabase.from('orders').select('service_price, customer_fee, provider_fee, mahra_revenue, status');
-      const all = orders || [];
-      const completed = all.filter((o: { status: string }) => o.status === 'completed');
-      const cancelled = all.filter((o: { status: string }) => o.status === 'cancelled');
-      const disputed = all.filter((o: { status: string }) => o.status === 'disputed');
-      const totalValue = all.reduce((s: number, o: { service_price: number }) => s + Number(o.service_price), 0);
-      const totalCustFees = all.reduce((s: number, o: { customer_fee: number }) => s + Number(o.customer_fee), 0);
-      const totalProvFees = all.reduce((s: number, o: { provider_fee: number }) => s + Number(o.provider_fee), 0);
-      const totalMahra = all.reduce((s: number, o: { mahra_revenue: number }) => s + Number(o.mahra_revenue), 0);
-
-      const { data: cs } = await supabase.from('commission_settings').select('*').eq('id', 1).maybeSingle();
-      if (cs) setSettings(cs as typeof settings);
-
-      const [{ data: wData }, { data: tData }, { data: pData }] = await Promise.all([
-        supabase.from('wallets').select('*'),
-        supabase.from('wallet_transactions').select('*').order('created_at', { ascending: false }),
-        supabase.from('profiles').select('id, auth_user_id, full_name, email')
-      ]);
-
-      const totalWalletBalances = (wData || []).reduce((sum, w) => sum + Number(w.balance), 0);
-
-      setWallets(wData || []);
-      setTransactions(tData || []);
-      setProfiles(pData || []);
-
-      setStats({
-        totalOrderValue: totalValue, totalCustomerFees: totalCustFees, totalProviderFees: totalProvFees,
-        mahraRevenue: totalMahra, completedCount: completed.length, cancelledCount: cancelled.length,
-        disputedCount: disputed.length, totalOrders: all.length,
-        avgOrderValue: all.length > 0 ? totalValue / all.length : 0,
-        totalWalletBalances
-      });
-
-      setLoading(false);
-    })();
+    loadFinanceData();
   }, []);
 
   const handleSaveSettings = async () => {
+    if (
+      settings.customer_fee_percentage < 0 ||
+      settings.customer_fee_percentage > 100 ||
+      settings.provider_fee_percentage < 0 ||
+      settings.provider_fee_percentage > 100 ||
+      settings.minimum_customer_fee < 0 ||
+      settings.minimum_provider_fee < 0
+    ) {
+      alert('يرجى إدخال نسب عمولة صحيحة بين 0% و 100% وحد أدنى غير سالب');
+      return;
+    }
+
     setSaving(true);
     const { error } = await supabase.from('commission_settings').upsert({
       id: 1,
@@ -2383,6 +3099,56 @@ function FinanceSection() {
     setTimeout(() => setSaved(false), 2000);
   };
 
+  const handleAdjustBalance = async () => {
+    if (!adjustWalletUser) return;
+    const amt = Number(adjustAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      alert('يرجى إدخال مبلغ صحيح أكبر من صفر');
+      return;
+    }
+
+    setAdjusting(true);
+    try {
+      let wallet = wallets.find(
+        (w) => w.user_id === adjustWalletUser.id || (adjustWalletUser.auth_user_id && w.user_id === adjustWalletUser.auth_user_id)
+      );
+
+      if (!wallet) {
+        const { data: newWallet, error: createErr } = await supabase
+          .from('wallets')
+          .insert({ user_id: adjustWalletUser.id, balance: 0, currency: 'YER' })
+          .select()
+          .single();
+        if (createErr) throw createErr;
+        wallet = newWallet;
+      }
+
+      const currentBal = Number(wallet.balance || 0);
+      const nextBal = adjustType === 'deposit' ? currentBal + amt : Math.max(0, currentBal - amt);
+
+      const { error: balErr } = await supabase
+        .from('wallets')
+        .update({ balance: nextBal })
+        .eq('id', wallet.id);
+      if (balErr) throw balErr;
+
+      await supabase.from('wallet_transactions').insert({
+        wallet_id: wallet.id,
+        type: adjustType,
+        amount: amt,
+        status: 'completed',
+      });
+
+      setAdjustWalletUser(null);
+      setAdjustAmount('');
+      await loadFinanceData();
+    } catch (err: any) {
+      alert('تعذر تعديل الرصيد: ' + (err?.message || 'خطأ غير معروف'));
+    } finally {
+      setAdjusting(false);
+    }
+  };
+
   const getTxTypeLabel = (type: string) => {
     const types: Record<string, string> = { deposit: 'إيداع', withdrawal: 'سحب', payment: 'دفع لخدمة', refund: 'استرداد', commission: 'عمولة للمنصة' };
     return types[type] || type;
@@ -2395,16 +3161,26 @@ function FinanceSection() {
 
   if (loading) return <LoadingSpinner />;
 
+  const wq = walletSearch.trim().toLowerCase();
+  const filteredUsersWithWallets = profiles.filter((p) => {
+    if (!wq) return true;
+    return (
+      p.full_name?.toLowerCase().includes(wq) ||
+      p.business_name?.toLowerCase().includes(wq) ||
+      p.email?.toLowerCase().includes(wq)
+    );
+  });
+
   return (
     <div className="space-y-6">
-      <h2 className="font-bold text-slate-800">المالية والمحافظ الحقيقية</h2>
+      <h2 className="font-bold text-slate-800">المالية والعمولات والمحافظ</h2>
 
       <div className="flex gap-2 overflow-x-auto no-scrollbar">
         <button onClick={() => setTab('overview')} className={`shrink-0 rounded-full px-5 py-2 text-sm font-bold transition-colors ${tab === 'overview' ? 'bg-primary-600 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
-          نظرة عامة وإعدادات
+          نسب العمولة والإحصائيات
         </button>
         <button onClick={() => setTab('wallets')} className={`shrink-0 rounded-full px-5 py-2 text-sm font-bold transition-colors flex items-center gap-2 ${tab === 'wallets' ? 'bg-primary-600 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
-          <Wallet size={16} /> محافظ المستخدمين
+          <Wallet size={16} /> محافظ المستخدمين (شحن / خصم)
         </button>
         <button onClick={() => setTab('transactions')} className={`shrink-0 rounded-full px-5 py-2 text-sm font-bold transition-colors flex items-center gap-2 ${tab === 'transactions' ? 'bg-primary-600 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'}`}>
           <ArrowRightLeft size={16} /> سجل المعاملات
@@ -2438,12 +3214,14 @@ function FinanceSection() {
           </div>
 
           <div className="card p-5">
-            <h3 className="font-bold text-slate-800 mb-4">إعدادات العمولة</h3>
-            <div className="grid grid-cols-2 gap-4">
+            <h3 className="font-bold text-slate-800 mb-4">إعدادات نسب العمولة والحد الأدنى</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-2">نسبة عمولة العميل (%)</label>
                 <input
                   type="number"
+                  min="0"
+                  max="100"
                   step="0.1"
                   value={settings.customer_fee_percentage}
                   onChange={(e) => setSettings({ ...settings, customer_fee_percentage: Number(e.target.value) })}
@@ -2454,6 +3232,8 @@ function FinanceSection() {
                 <label className="block text-sm font-bold text-slate-700 mb-2">نسبة عمولة مقدم الخدمة (%)</label>
                 <input
                   type="number"
+                  min="0"
+                  max="100"
                   step="0.1"
                   value={settings.provider_fee_percentage}
                   onChange={(e) => setSettings({ ...settings, provider_fee_percentage: Number(e.target.value) })}
@@ -2461,18 +3241,20 @@ function FinanceSection() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">الحد الأدنى لعمولة العميل</label>
+                <label className="block text-sm font-bold text-slate-700 mb-2">الحد الأدنى لعمولة العميل (ر.ي)</label>
                 <input
                   type="number"
+                  min="0"
                   value={settings.minimum_customer_fee}
                   onChange={(e) => setSettings({ ...settings, minimum_customer_fee: Number(e.target.value) })}
                   className="input-field"
                 />
               </div>
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">الحد الأدنى لعمولة مقدم الخدمة</label>
+                <label className="block text-sm font-bold text-slate-700 mb-2">الحد الأدنى لعمولة مقدم الخدمة (ر.ي)</label>
                 <input
                   type="number"
+                  min="0"
                   value={settings.minimum_provider_fee}
                   onChange={(e) => setSettings({ ...settings, minimum_provider_fee: Number(e.target.value) })}
                   className="input-field"
@@ -2481,53 +3263,68 @@ function FinanceSection() {
             </div>
             {saved && (
               <div className="mt-3 flex items-center gap-2 rounded-xl bg-success-50 px-4 py-3 text-sm text-success-700">
-                <CheckCircle size={18} /> تم حفظ الإعدادات
+                <CheckCircle size={18} /> تم حفظ إعدادات العمولة بنجاح
               </div>
             )}
             <button onClick={handleSaveSettings} disabled={saving} className="btn-primary mt-4 w-full">
-              {saving ? 'جاري الحفظ...' : 'حفظ الإعدادات'}
+              {saving ? 'جاري الحفظ...' : 'حفظ إعدادات العمولة'}
             </button>
           </div>
         </div>
       )}
 
       {tab === 'wallets' && (
-        <div className="card overflow-x-auto animate-fade-in">
-          <div className="p-4 border-b border-slate-100 bg-accent-50 text-accent-700 text-sm">
-            ملاحظة: هذا الجدول يعرض الأرصدة الحقيقية المخزنة في قاعدة البيانات. لإضافة أو سحب أرصدة، يتم ذلك تلقائياً عند الدفع لخدمة أو استردادها عبر النظام.
+        <div className="space-y-3 animate-fade-in">
+          <div className="relative">
+            <Search size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={walletSearch}
+              onChange={(e) => setWalletSearch(e.target.value)}
+              placeholder="ابحث عن مستخدم لشحن أو خصم رصيد محفظته..."
+              className="input-field !pr-11"
+            />
           </div>
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-slate-500 text-right">
-              <tr>
-                <th className="px-4 py-3 font-bold">المستخدم</th>
-                <th className="px-4 py-3 font-bold hidden sm:table-cell">البريد الإلكتروني</th>
-                <th className="px-4 py-3 font-bold">الرصيد الحالي</th>
-                <th className="px-4 py-3 font-bold hidden md:table-cell">تاريخ الإنشاء</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {wallets.map(w => {
-                const user = profiles.find((p) => p.id === w.user_id || p.auth_user_id === w.user_id);
-                return (
-                  <tr key={w.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="px-4 py-3 font-bold text-slate-800">{user?.full_name || 'مستخدم مجهول'}</td>
-                    <td className="px-4 py-3 text-slate-500 hidden sm:table-cell" dir="ltr">{user?.email || '-'}</td>
-                    <td className="px-4 py-3 font-black text-emerald-600 text-lg">
-                      {formatYER(Number(w.balance))} {w.currency === 'YER' ? 'ر.ي' : w.currency}
-                    </td>
-                    <td className="px-4 py-3 text-slate-500 hidden md:table-cell">
-                      {new Date(w.created_at).toLocaleDateString('ar-EG')}
-                    </td>
-                  </tr>
-                );
-              })}
-              {wallets.length === 0 && (
+
+          <div className="card overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-slate-500 text-right">
                 <tr>
-                  <td colSpan={4} className="p-8 text-center text-slate-400">لا توجد محافظ مسجلة حتى الآن</td>
+                  <th className="px-4 py-3 font-bold">المستخدم / المنشأة</th>
+                  <th className="px-4 py-3 font-bold hidden sm:table-cell">البريد الإلكتروني</th>
+                  <th className="px-4 py-3 font-bold">الرصيد الحالي</th>
+                  <th className="px-4 py-3 font-bold">إجراءات الرصيد</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredUsersWithWallets.map((u) => {
+                  const wallet = wallets.find((w) => w.user_id === u.id || (u.auth_user_id && w.user_id === u.auth_user_id));
+                  const bal = wallet ? Number(wallet.balance) : 0;
+                  return (
+                    <tr key={u.id} className="hover:bg-slate-50 transition-colors">
+                      <td className="px-4 py-3 font-bold text-slate-800">{u.business_name || u.full_name}</td>
+                      <td className="px-4 py-3 text-slate-500 hidden sm:table-cell" dir="ltr">{u.email || '-'}</td>
+                      <td className="px-4 py-3 font-black text-emerald-600 text-base">
+                        {formatYER(bal)} ر.ي
+                      </td>
+                      <td className="px-4 py-3">
+                        <button
+                          onClick={() => {
+                            setAdjustWalletUser(u);
+                            setAdjustType('deposit');
+                            setAdjustAmount('');
+                          }}
+                          className="btn-primary !py-1.5 !px-3 !text-xs"
+                        >
+                          <DollarSign size={14} /> تعديل الرصيد
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -2552,7 +3349,7 @@ function FinanceSection() {
                 return (
                   <tr key={tx.id} className="hover:bg-slate-50 transition-colors">
                     <td className="px-4 py-3 text-slate-400 text-xs hidden sm:table-cell" dir="ltr">#{tx.id.slice(0,8)}</td>
-                    <td className="px-4 py-3 font-bold text-slate-700">{user?.full_name || 'مجهول'}</td>
+                    <td className="px-4 py-3 font-bold text-slate-700">{user?.business_name || user?.full_name || 'مجهول'}</td>
                     <td className="px-4 py-3">
                       <span className={`badge ${isPositive ? 'bg-success-50 text-success-700' : 'bg-slate-100 text-slate-700'}`}>
                         {getTxTypeLabel(tx.type)}
@@ -2580,6 +3377,62 @@ function FinanceSection() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {adjustWalletUser && (
+        <Modal
+          title={`تعديل رصيد: ${adjustWalletUser.business_name || adjustWalletUser.full_name}`}
+          onClose={() => !adjusting && setAdjustWalletUser(null)}
+        >
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setAdjustType('deposit')}
+                className={`rounded-xl py-2.5 text-sm font-bold border ${
+                  adjustType === 'deposit'
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                }`}
+              >
+                + إيداع / شحن رصيد
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdjustType('withdrawal')}
+                className={`rounded-xl py-2.5 text-sm font-bold border ${
+                  adjustType === 'withdrawal'
+                    ? 'bg-error-600 text-white border-error-600'
+                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                }`}
+              >
+                - خصم / سحب رصيد
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-slate-700 mb-1.5">المبلغ (ر.ي) *</label>
+              <input
+                type="number"
+                min="1"
+                value={adjustAmount}
+                onChange={(e) => setAdjustAmount(e.target.value)}
+                placeholder="مثال: 5000"
+                className="input-field"
+                autoFocus
+              />
+            </div>
+
+            <div className="flex gap-2">
+              <button onClick={() => setAdjustWalletUser(null)} disabled={adjusting} className="btn-ghost flex-1 !bg-slate-100">
+                إلغاء
+              </button>
+              <button onClick={handleAdjustBalance} disabled={adjusting || !adjustAmount} className="btn-primary flex-1">
+                {adjusting ? 'جاري التنفيذ...' : 'تأكيد العملية'}
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );

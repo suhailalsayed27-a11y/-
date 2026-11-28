@@ -7,8 +7,62 @@ import { useStaticData } from '@/hooks/useStaticData';
 import { getCategoryColor } from '@/types';
 
 interface WorkImage {
-  url: string;
-  file?: File;
+  previewUrl: string;
+  file: File;
+}
+
+// ضغط وتصغير الصورة تلقائياً في المتصفح قبل الرفع لتسريع التحميل وتوفير الحجم
+async function compressImage(file: File, maxDimension = 1200, quality = 0.78): Promise<File> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+
+      let { width, height } = img;
+      if (width > maxDimension || height > maxDimension) {
+        if (width > height) {
+          height = Math.round((height * maxDimension) / width);
+          width = maxDimension;
+        } else {
+          width = Math.round((width * maxDimension) / height);
+          height = maxDimension;
+        }
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            resolve(file);
+            return;
+          }
+          const baseName = file.name.replace(/\.[^/.]+$/, '');
+          resolve(new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' }));
+        },
+        'image/jpeg',
+        quality
+      );
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+
+    img.src = objectUrl;
+  });
 }
 
 export default function AddSkillPage() {
@@ -23,6 +77,7 @@ export default function AddSkillPage() {
   const [price, setPrice] = useState('');
   const [experience, setExperience] = useState('');
   const [workImages, setWorkImages] = useState<WorkImage[]>([]);
+  const [compressing, setCompressing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [isPublishedNow, setIsPublishedNow] = useState(false);
@@ -36,15 +91,39 @@ export default function AddSkillPage() {
 
   const availableServices = services.filter((s) => s.category_id === categoryId);
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files) return;
-    Array.from(files).slice(0, 5 - workImages.length).forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        setWorkImages((prev) => [...prev, { url: ev.target?.result as string, file }]);
-      };
-      reader.readAsDataURL(file);
+    setError(null);
+
+    const remainingSlots = 5 - workImages.length;
+    const selectedFiles = Array.from(files).slice(0, remainingSlots);
+    if (selectedFiles.length === 0) return;
+
+    setCompressing(true);
+    try {
+      const compressedAdditions: WorkImage[] = [];
+      for (const rawFile of selectedFiles) {
+        const compressedFile = await compressImage(rawFile);
+        compressedAdditions.push({
+          previewUrl: URL.createObjectURL(compressedFile),
+          file: compressedFile,
+        });
+      }
+      setWorkImages((prev) => [...prev, ...compressedAdditions]);
+    } finally {
+      setCompressing(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveImage = (index: number) => {
+    setWorkImages((prev) => {
+      const target = prev[index];
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((_, idx) => idx !== index);
     });
   };
 
@@ -56,17 +135,26 @@ export default function AddSkillPage() {
       setError('يجب تسجيل الدخول أولاً');
       return;
     }
-    if (!serviceName || !categoryId || !city || !price) {
+
+    const trimmedServiceName = serviceName.trim();
+    const numericPrice = Number(price);
+
+    if (!trimmedServiceName || !categoryId || !city || !price) {
       setError('يرجى ملء جميع الحقول المطلوبة');
+      return;
+    }
+
+    if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
+      setError('يرجى إدخال سعر صحيح أكبر من صفر');
       return;
     }
 
     setSubmitting(true);
 
-    // التحقق من نوع الحساب وصلاحية الإدارة
+    // التحقق من نوع الحساب وحالة الإيقاف وصلاحية الإدارة
     const { data: userProfile, error: profileError } = await supabase
       .from('profiles')
-      .select('account_type, is_admin')
+      .select('account_type, is_admin, status, is_suspended')
       .eq('id', profile.id)
       .single();
 
@@ -77,52 +165,84 @@ export default function AddSkillPage() {
     }
 
     const isAdmin = userProfile?.is_admin === true;
+    const isBlocked =
+      !isAdmin &&
+      (userProfile?.is_suspended === true ||
+        userProfile?.status === 'suspended' ||
+        userProfile?.status === 'banned');
 
-    // منع الحساب من نوع "عميل" (غير الأدمن) من النشر
-    if (!isAdmin && userProfile?.account_type === 'client') {
-      setError('لا يمكنك نشر خدمه بحساب عميل');
+    if (isBlocked) {
+      setError('تم إيقاف حسابك من قِبل الإدارة، لا يمكنك نشر خدمات حالياً.');
       setSubmitting(false);
       return;
     }
 
-    // الأدمن تُنشر خدمته فوراً، والمستخدم العادي تدخل للمراجعة (pending)
+    if (!isAdmin && userProfile?.account_type === 'client') {
+      setError('لا يمكنك نشر خدمة بحساب عميل');
+      setSubmitting(false);
+      return;
+    }
+
+    if (!isAdmin && userProfile?.account_type === 'business') {
+      setError('حسابات المنشآت مخصصة لنشر الوظائف وطلب الخدمات؛ يمكنك نشر فرص العمل من صفحة نشر وظيفة.');
+      setSubmitting(false);
+      return;
+    }
+
     const targetStatus = isAdmin ? 'published' : 'pending';
 
-    const { data, error: insertError } = await supabase
+    const { data: insertedListing, error: insertError } = await supabase
       .from('listings')
       .insert({
         provider_id: profile.id,
         category_id: categoryId,
-        service_name: serviceName,
-        description,
-        price: Number(price),
-        experience,
+        service_name: trimmedServiceName,
+        description: description.trim() || null,
+        price: numericPrice,
+        experience: experience.trim() || null,
         city,
         status: targetStatus,
       })
       .select()
       .single();
 
-    if (insertError) {
-      setError(insertError.message);
+    if (insertError || !insertedListing) {
+      setError(insertError?.message || 'تعذر حفظ الخدمة، يرجى المحاولة مرة أخرى');
       setSubmitting(false);
       return;
     }
 
-    // Save images
-    if (data && workImages.length > 0) {
-      const validUrls = workImages.filter((img) => !img.url.startsWith('data:'));
-      if (validUrls.length > 0) {
-        await supabase.from('listing_images').insert(
-          validUrls.map((img, i) => ({
-            listing_id: data.id,
-            image_url: img.url,
-            sort_order: i,
-          }))
-        );
+    // رفع الصور المضغوطة بالتوازي لسرعة فائقة وحفظ روابطها في listing_images
+    if (workImages.length > 0) {
+      const uploadResults = await Promise.all(
+        workImages.map(async ({ file }, i) => {
+          const filePath = `${profile.id}/${insertedListing.id}/${Date.now()}_${i}.jpg`;
+          const { error: uploadError } = await supabase.storage
+            .from('listing-images')
+            .upload(filePath, file, { contentType: 'image/jpeg', upsert: false });
+
+          if (uploadError) return null;
+
+          const { data: urlData } = supabase.storage
+            .from('listing-images')
+            .getPublicUrl(filePath);
+
+          return urlData?.publicUrl
+            ? { listing_id: insertedListing.id, image_url: urlData.publicUrl, sort_order: i }
+            : null;
+        })
+      );
+
+      const validRows = uploadResults.filter(
+        (row): row is { listing_id: string; image_url: string; sort_order: number } => row !== null
+      );
+
+      if (validRows.length > 0) {
+        await supabase.from('listing_images').insert(validRows);
       }
     }
 
+    workImages.forEach((img) => URL.revokeObjectURL(img.previewUrl));
     setIsPublishedNow(isAdmin);
     setSuccess(true);
     setSubmitting(false);
@@ -196,7 +316,7 @@ export default function AddSkillPage() {
                   value={serviceName}
                   onChange={(e) => setServiceName(e.target.value)}
                   required
-                  placeholder="اختر التصنيف أولاً"
+                  placeholder={categoryId ? 'اكتب اسم الخدمة' : 'اختر التصنيف أولاً'}
                   className="input-field"
                   disabled={!categoryId}
                 />
@@ -221,9 +341,9 @@ export default function AddSkillPage() {
                       }`}
                     >
                       <span className={`flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br ${color.gradient} text-white text-xs`}>
-                        {cat.name === 'التقنية والرقمية' ? '💻' : 
-                         cat.name === 'الأعمال والإدارة' ? '💼' : 
-                         cat.name === 'المطاعم والضيافة' ? '🍔' : 
+                        {cat.name === 'التقنية والرقمية' ? '💻' :
+                         cat.name === 'الأعمال والإدارة' ? '💼' :
+                         cat.name === 'المطاعم والضيافة' ? '🍔' :
                          (cat.name === 'الحرف اليدوية' || cat.name === 'Handicrafts') ? '🔧' : '✨'}
                       </span>
                       <span className="text-xs leading-tight text-right">{cat.name}</span>
@@ -268,7 +388,7 @@ export default function AddSkillPage() {
                   required
                   placeholder="0"
                   className="input-field"
-                  min="0"
+                  min="1"
                 />
               </div>
               <div>
@@ -290,11 +410,11 @@ export default function AddSkillPage() {
             <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
               {workImages.map((img, i) => (
                 <div key={i} className="relative aspect-square rounded-xl overflow-hidden group">
-                  <img src={img.url} alt="عمل" className="h-full w-full object-cover" />
+                  <img src={img.previewUrl} alt="عمل" className="h-full w-full object-cover" />
                   <button
                     type="button"
-                    onClick={() => setWorkImages(workImages.filter((_, idx) => idx !== i))}
-                    className="absolute top-1 left-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/50 text-white opacity-0 group-hover:opacity-100 transition-opacity"
+                    onClick={() => handleRemoveImage(i)}
+                    className="absolute top-1 left-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                   >
                     <X size={14} />
                   </button>
@@ -302,20 +422,31 @@ export default function AddSkillPage() {
               ))}
               {workImages.length < 5 && (
                 <label className="aspect-square flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 cursor-pointer hover:border-primary-400 hover:bg-primary-50/30 transition-colors">
-                  <Camera size={24} className="text-slate-400 mb-1" />
-                  <span className="text-xs text-slate-400">إضافة</span>
-                  <input type="file" accept="image/*" multiple onChange={handleImageUpload} className="hidden" />
+                  {compressing ? (
+                    <Loader2 size={22} className="animate-spin text-primary-500 mb-1" />
+                  ) : (
+                    <Camera size={24} className="text-slate-400 mb-1" />
+                  )}
+                  <span className="text-xs text-slate-400">{compressing ? 'جاري الضغط...' : 'إضافة'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={compressing}
+                    onChange={handleImageUpload}
+                    className="hidden"
+                  />
                 </label>
               )}
             </div>
-            <p className="text-xs text-slate-400 mt-2">يمكنك إضافة حتى 5 صور</p>
+            <p className="text-xs text-slate-400 mt-2">يتم ضغط الصور تلقائياً لرفع سريع وحفظ الجودة (حتى 5 صور)</p>
           </div>
 
           {error && (
             <div className="rounded-xl bg-error-50 px-4 py-3 text-sm text-error-700">{error}</div>
           )}
 
-          <button type="submit" disabled={submitting} className="btn-primary w-full !h-14 text-lg">
+          <button type="submit" disabled={submitting || compressing} className="btn-primary w-full !h-14 text-lg">
             {submitting ? (
               <span className="flex items-center gap-2">
                 <Loader2 size={20} className="animate-spin" />

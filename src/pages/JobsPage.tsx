@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect, useCallback } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Briefcase, Search, MapPin, Building2, Clock, Plus,
-  CheckCircle2, Loader2
+  CheckCircle2, Loader2, AlertCircle, ChevronDown, ChevronUp
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useStaticData } from '@/hooks/useStaticData';
@@ -32,6 +32,7 @@ const JOB_TYPES: Record<string, string> = {
 };
 
 export default function JobsPage() {
+  const navigate = useNavigate();
   const { cities } = useStaticData();
   const { profile } = useAuth();
   const [jobs, setJobs] = useState<JobItem[]>([]);
@@ -41,14 +42,12 @@ export default function JobsPage() {
   const [jobType, setJobType] = useState('all');
   const [appliedIds, setAppliedIds] = useState<string[]>([]);
   const [applyingId, setApplyingId] = useState<string | null>(null);
+  const [applyError, setApplyError] = useState<string | null>(null);
+  const [expandedIds, setExpandedIds] = useState<string[]>([]);
 
   const isBusiness = (profile?.account_type as string) === 'business';
 
-  useEffect(() => {
-    fetchJobs();
-  }, []);
-
-  const fetchJobs = async () => {
+  const fetchJobs = useCallback(async () => {
     setLoading(true);
     const { data } = await supabase
       .from('jobs')
@@ -58,13 +57,39 @@ export default function JobsPage() {
 
     setJobs((data as unknown as JobItem[]) || []);
     setLoading(false);
-  };
+  }, []);
 
-  const handleApply = async (jobId: string) => {
-    if (!profile) {
-      alert('يرجى تسجيل الدخول أولاً للتقديم على الوظيفة');
+  const fetchMyApplications = useCallback(async () => {
+    if (!profile?.id || isBusiness) {
+      setAppliedIds([]);
       return;
     }
+    const { data } = await supabase
+      .from('job_applications')
+      .select('job_id')
+      .eq('applicant_id', profile.id);
+
+    if (data) {
+      setAppliedIds(data.map((row) => row.job_id));
+    }
+  }, [profile?.id, isBusiness]);
+
+  useEffect(() => {
+    fetchJobs();
+  }, [fetchJobs]);
+
+  useEffect(() => {
+    fetchMyApplications();
+  }, [fetchMyApplications]);
+
+  const handleApply = async (jobId: string) => {
+    setApplyError(null);
+    if (!profile) {
+      navigate('/auth/signin', { state: { from: '/jobs' } });
+      return;
+    }
+    if (appliedIds.includes(jobId)) return;
+
     setApplyingId(jobId);
     const { error } = await supabase.from('job_applications').insert({
       job_id: jobId,
@@ -72,19 +97,34 @@ export default function JobsPage() {
       status: 'pending',
     });
     setApplyingId(null);
+
     if (!error) {
-      setAppliedIds((prev) => [...prev, jobId]);
+      setAppliedIds((prev) => (prev.includes(jobId) ? prev : [...prev, jobId]));
+    } else if (error.code === '23505') {
+      setAppliedIds((prev) => (prev.includes(jobId) ? prev : [...prev, jobId]));
+    } else if (error.code === '42501') {
+      setApplyError('التقديم على الوظائف متاح لحسابات الأفراد فقط.');
+    } else {
+      setApplyError('تعذر إرسال طلب التقديم: ' + error.message);
     }
+  };
+
+  const toggleExpand = (jobId: string) => {
+    setExpandedIds((prev) =>
+      prev.includes(jobId) ? prev.filter((id) => id !== jobId) : [...prev, jobId]
+    );
   };
 
   const filtered = jobs.filter((j) => {
     const matchCity = !city || j.city === city;
     const matchType = jobType === 'all' || j.job_type === jobType;
     const q = search.trim().toLowerCase();
+    const companyName = (j.business?.business_name || j.business?.full_name || '').toLowerCase();
     const matchQ =
       !q ||
       j.title.toLowerCase().includes(q) ||
-      (j.description || '').toLowerCase().includes(q);
+      (j.description || '').toLowerCase().includes(q) ||
+      companyName.includes(q);
     return matchCity && matchType && matchQ;
   });
 
@@ -111,6 +151,18 @@ export default function JobsPage() {
           </div>
         </div>
 
+        {applyError && (
+          <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl border border-error-200 bg-error-50 px-4 py-3 text-xs font-bold text-error-700">
+            <div className="flex items-center gap-2">
+              <AlertCircle size={16} className="shrink-0" />
+              <span>{applyError}</span>
+            </div>
+            <button type="button" onClick={() => setApplyError(null)} className="underline">
+              إغلاق
+            </button>
+          </div>
+        )}
+
         <div className="rounded-2xl bg-white p-4 border border-slate-200/80 shadow-sm mb-6 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="relative sm:col-span-2">
@@ -119,7 +171,7 @@ export default function JobsPage() {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="ابحث عن وظيفة: باريستا، كاشير، طباخ، مبيعات..."
+                placeholder="ابحث عن وظيفة أو منشأة: باريستا، كاشير، طباخ..."
                 className="input-field !pr-11"
               />
             </div>
@@ -162,12 +214,15 @@ export default function JobsPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filtered.map((job) => {
               const applied = appliedIds.includes(job.id);
+              const isExpanded = expandedIds.includes(job.id);
+              const hasLongDescription = (job.description || '').length > 110;
+
               return (
                 <div key={job.id} className="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between">
                   <div>
                     <div className="flex items-start justify-between gap-2 mb-3">
                       <div className="flex items-center gap-3">
-                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-600">
+                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-600 shrink-0">
                           <Building2 size={22} />
                         </div>
                         <div>
@@ -177,14 +232,32 @@ export default function JobsPage() {
                           </p>
                         </div>
                       </div>
-                      <span className="rounded-lg bg-accent-50 px-2.5 py-1 text-xs font-bold text-accent-700">
+                      <span className="rounded-lg bg-accent-50 px-2.5 py-1 text-xs font-bold text-accent-700 shrink-0">
                         {JOB_TYPES[job.job_type] || job.job_type}
                       </span>
                     </div>
 
-                    <p className="text-xs sm:text-sm text-slate-600 line-clamp-2 mb-4 leading-relaxed">
+                    <p className={`text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line ${isExpanded ? 'mb-2' : 'line-clamp-2 mb-2'}`}>
                       {job.description}
                     </p>
+
+                    {hasLongDescription && (
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(job.id)}
+                        className="mb-3 inline-flex items-center gap-1 text-xs font-bold text-primary-600 hover:underline"
+                      >
+                        {isExpanded ? (
+                          <>
+                            إخفاء التفاصيل <ChevronUp size={14} />
+                          </>
+                        ) : (
+                          <>
+                            قراءة كامل التفاصيل <ChevronDown size={14} />
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
 
                   <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">

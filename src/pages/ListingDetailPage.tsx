@@ -12,6 +12,7 @@ import type { Listing, Review, ListingImage } from '@/types';
 import StarRating from '@/components/StarRating';
 
 type DetailedListing = Listing & { rejection_reason?: string | null };
+type DetailedReview = Review & { client?: { full_name?: string | null } | null };
 
 const SHIFT_LABELS: Record<string, string> = {
   morning: 'فترة صباحية',
@@ -25,11 +26,11 @@ export default function ListingDetailPage() {
   const navigate = useNavigate();
   const { profile, session } = useAuth();
   const [listing, setListing] = useState<DetailedListing | null>(null);
-  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviews, setReviews] = useState<DetailedReview[]>([]);
   const [images, setImages] = useState<ListingImage[]>([]);
   const [commissionSettings, setCommissionSettings] = useState<CommissionSettings | null>(null);
   const [loading, setLoading] = useState(true);
-  
+
   // Order & Wallet States
   const [showOrderModal, setShowOrderModal] = useState(false);
   const [orderNotes, setOrderNotes] = useState('');
@@ -46,16 +47,20 @@ export default function ListingDetailPage() {
           .select('*, category:categories(*), provider:profiles(*)')
           .eq('id', id)
           .maybeSingle(),
-        supabase.from('reviews').select('*').eq('listing_id', id).order('created_at', { ascending: false }),
+        supabase
+          .from('reviews')
+          .select('*, client:profiles!reviews_client_id_fkey(full_name)')
+          .eq('listing_id', id)
+          .order('created_at', { ascending: false }),
         supabase.from('listing_images').select('*').eq('listing_id', id).order('sort_order'),
         supabase
           .from('commission_settings')
           .select('customer_fee_percentage, provider_fee_percentage, minimum_customer_fee, minimum_provider_fee')
-          .eq('id', 1)
+          .limit(1)
           .maybeSingle(),
       ]);
       setListing(listRes.data as DetailedListing | null);
-      setReviews((revRes.data as Review[]) || []);
+      setReviews((revRes.data as DetailedReview[]) || []);
       setImages((imgRes.data as ListingImage[]) || []);
       if (settingsRes.data) {
         setCommissionSettings(settingsRes.data as CommissionSettings);
@@ -64,25 +69,36 @@ export default function ListingDetailPage() {
     })();
   }, [id]);
 
-  // جلب رصيد المحفظة عند فتح نافذة الطلب
+  // جلب رصيد المحفظة للعرض عند فتح نافذة الطلب
   useEffect(() => {
-    if (showOrderModal && (session?.user?.id || profile?.id)) {
-      const candidateIds = [...new Set([session?.user?.id, profile?.id].filter(Boolean))];
-      supabase
-        .from('wallets')
-        .select('balance')
-        .in('user_id', candidateIds)
-        .limit(1)
-        .maybeSingle()
-        .then(({ data }) => {
-          setWalletBalance(data ? Number(data.balance) : 0);
-        });
-    }
+    if (!showOrderModal || !profile?.id) return;
+
+    supabase
+      .from('wallet_accounts')
+      .select('available_balance')
+      .eq('profile_id', profile.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data) {
+          setWalletBalance(Number(data.available_balance || 0));
+        } else {
+          const candidateIds = Array.from(new Set([session?.user?.id, profile.id].filter((v): v is string => Boolean(v))));
+          supabase
+            .from('wallets')
+            .select('balance')
+            .in('user_id', candidateIds)
+            .limit(1)
+            .maybeSingle()
+            .then(({ data: legacyWallet }) => {
+              setWalletBalance(legacyWallet ? Number(legacyWallet.balance || 0) : 0);
+            });
+        }
+      });
   }, [showOrderModal, profile, session]);
 
   const handleContact = async () => {
     if (!profile) {
-      navigate('/auth/signin');
+      navigate('/auth/signin', { state: { from: `/listing/${id}` } });
       return;
     }
     if (!listing || profile.id === listing.provider_id) return;
@@ -114,36 +130,38 @@ export default function ListingDetailPage() {
     }
   };
 
+  const handleOpenOrderModal = () => {
+    if (!profile || !session) {
+      navigate('/auth/signin', { state: { from: `/listing/${id}` } });
+      return;
+    }
+    setOrderStatus({ type: 'idle' });
+    setShowOrderModal(true);
+  };
+
   const handleOrder = async () => {
     if (!profile) {
-      navigate('/auth/signin');
+      navigate('/auth/signin', { state: { from: `/listing/${id}` } });
       return;
     }
     if (!listing || profile.id === listing.provider_id) return;
 
-    const fees = calculateFees(Number(listing.price), commissionSettings);
-    if (walletBalance === null || walletBalance < fees.customer_total) {
-      setOrderStatus({ type: 'error', msg: 'رصيد المحفظة غير كافٍ لإتمام الطلب' });
-      return;
-    }
-
     setOrderStatus({ type: 'loading' });
     const { data, error } = await supabase.rpc('create_order', {
       p_listing_id: listing.id,
-      p_notes: orderNotes || null,
+      p_notes: orderNotes.trim() || null,
     });
 
     if (error) {
       setOrderStatus({ type: 'error', msg: error.message });
     } else {
       setOrderStatus({ type: 'success' });
-      setWalletBalance(prev => (prev !== null ? prev - fees.customer_total : 0));
-      
+
       setTimeout(() => {
         setShowOrderModal(false);
         setOrderStatus({ type: 'idle' });
         setOrderNotes('');
-        
+
         if (data) {
           navigate(`/orders/${data}`);
         } else {
@@ -180,14 +198,14 @@ export default function ListingDetailPage() {
   }
 
   const color = getCategoryColor(listing.category?.name || '');
-  const providerExtra = listing.provider as any;
+  const providerExtra = listing.provider as Record<string, unknown> | undefined;
   const providerAvatar = listing.provider?.avatar_url;
   const providerName = listing.provider?.full_name || 'مقدم خدمة';
   const isProviderVerified = Boolean(providerExtra?.is_verified || listing.provider?.provider_verified);
   const isProviderAvailable = providerExtra?.is_available_now !== false;
-  const providerDistrict = providerExtra?.district;
-  const providerShifts: string[] = Array.isArray(providerExtra?.available_shifts) ? providerExtra.available_shifts : [];
-  const providerExpYears = providerExtra?.experience_years;
+  const providerDistrict = typeof providerExtra?.district === 'string' ? providerExtra.district : null;
+  const providerShifts: string[] = Array.isArray(providerExtra?.available_shifts) ? (providerExtra.available_shifts as string[]) : [];
+  const providerExpYears = typeof providerExtra?.experience_years === 'number' ? providerExtra.experience_years : null;
   const galleryImages = images.length > 0 ? images : [];
 
   return (
@@ -333,7 +351,7 @@ export default function ListingDetailPage() {
               <div>
                 <span className="text-xs text-slate-400">السعر</span>
                 <div className="flex items-center gap-1">
-                  <span className="text-2xl font-black text-primary-600">{Number(listing.price).toLocaleString('ar-EG')}</span>
+                  <span className="text-2xl font-black text-primary-600">{formatYER(listing.price)}</span>
                   <span className="text-sm text-slate-400">ر.ي</span>
                 </div>
               </div>
@@ -356,13 +374,13 @@ export default function ListingDetailPage() {
                   <MessageCircle size={20} />
                   تواصل مع مقدم الخدمة
                 </button>
-                <button onClick={() => setShowOrderModal(true)} className="btn-primary flex-1">
+                <button onClick={handleOpenOrderModal} className="btn-primary flex-1">
                   <ShoppingCart size={20} />
                   طلب الخدمة
                 </button>
               </div>
             ) : null}
-            
+
             <div className="mt-6 mb-4 p-4 bg-yellow-50 border-r-4 border-yellow-500 rounded-lg shadow-sm">
               <p className="text-sm text-yellow-800 text-right font-cairo leading-relaxed">
                 <span className="font-bold">🛡️ سلامتك وحقوقك تهمنا:</span> تجنّب الاتفاقات والمدفوعات خارج منصة مَهَرَة، لأن المنصة لن تتمكن من حماية حقوقك أو معالجة النزاعات المالية في حال تم الدفع خارجها.
@@ -409,7 +427,9 @@ export default function ListingDetailPage() {
               {reviews.map((rev) => (
                 <div key={rev.id} className="border-b border-slate-100 pb-4 last:border-0">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="font-bold text-slate-700">{rev.client_name}</span>
+                    <span className="font-bold text-slate-700">
+                      {rev.client_name || rev.client?.full_name || 'عميل مَهَرَة'}
+                    </span>
                     <StarRating rating={rev.rating} size={14} />
                   </div>
                   {rev.comment && <p className="text-sm text-slate-600 leading-relaxed">{rev.comment}</p>}
@@ -436,7 +456,6 @@ export default function ListingDetailPage() {
       {/* Order modal */}
       {showOrderModal && listing && !isOwner && isPubliclyVisible && (() => {
         const fees = calculateFees(Number(listing.price), commissionSettings);
-        const isBalanceSufficient = walletBalance !== null && walletBalance >= fees.customer_total;
 
         return (
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40" onClick={() => orderStatus.type !== 'loading' && setShowOrderModal(false)}>
@@ -446,17 +465,17 @@ export default function ListingDetailPage() {
                   <div className="flex h-16 w-16 items-center justify-center rounded-full bg-success-100 mb-4">
                     <CheckCircle size={36} className="text-success-600" />
                   </div>
-                  <h3 className="text-lg font-black text-slate-800 mb-1">تم الدفع وإرسال طلبك بنجاح!</h3>
-                  <p className="text-sm text-slate-500">تم خصم المبلغ من محفظتك بانتظار قبول مقدم الخدمة.</p>
+                  <h3 className="text-lg font-black text-slate-800 mb-1">تم إرسال طلبك بنجاح!</h3>
+                  <p className="text-sm text-slate-500">جاري تحويلك لصفحة متابعة الطلب...</p>
                 </div>
               ) : (
                 <>
-                  <h3 className="text-lg font-black text-slate-800 mb-1">ملخص الدفع والطلب</h3>
+                  <h3 className="text-lg font-black text-slate-800 mb-1">ملخص الطلب</h3>
                   <p className="text-sm text-slate-500 mb-4">{listing.service_name} — {providerName}</p>
-                  
+
                   <div className="space-y-4">
                     <div>
-                      <label className="block text-sm font-bold text-slate-700 mb-2">ملاحظات (اختياري)</label>
+                      <label className="block text-sm font-bold text-slate-700 mb-2">ملاحظات لمقدم الخدمة (اختياري)</label>
                       <textarea
                         value={orderNotes}
                         onChange={(e) => setOrderNotes(e.target.value)}
@@ -483,32 +502,26 @@ export default function ListingDetailPage() {
                       </div>
                     </div>
 
-                    {/* Wallet Payment Selection */}
-                    <div className="rounded-2xl border-2 border-primary-100 bg-primary-50 p-4">
-                      <div className="flex items-center gap-2 mb-3">
-                        <WalletIcon size={20} className="text-primary-600" />
-                        <span className="font-bold text-slate-700">الدفع عبر محفظة مَهَرَة</span>
-                      </div>
-                      
-                      <div className="flex items-center justify-between bg-white p-3 rounded-xl border border-slate-100 mb-2">
-                        <span className="text-sm text-slate-500">رصيدك الحالي</span>
-                        <span className="font-black text-primary-700">
+                    {/* Wallet & Payment Info */}
+                    <div className="rounded-2xl border border-primary-100 bg-primary-50/70 p-4">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <WalletIcon size={18} className="text-primary-600" />
+                          <span className="text-sm font-bold text-slate-700">رصيد محفظتك المتاح</span>
+                        </div>
+                        <span className="text-sm font-black text-primary-700">
                           {walletBalance !== null ? formatYER(walletBalance) : '...'} ريال
                         </span>
                       </div>
-
-                      {!isBalanceSufficient && walletBalance !== null && (
-                        <div className="flex items-start gap-2 text-xs text-error-600 bg-error-50 p-3 rounded-xl mt-2">
-                          <AlertCircle size={16} className="shrink-0 mt-0.5" />
-                          <p>عفواً، رصيدك غير كافٍ. يرجى شحن المحفظة لإتمام الطلب.</p>
-                        </div>
-                      )}
+                      <p className="mt-2 text-xs text-slate-500 leading-relaxed">
+                        سيتم تسجيل الطلب وإشعار مقدم الخدمة لقبوله والبدء في التنفيذ.
+                      </p>
                     </div>
 
                     {orderStatus.type === 'error' && (
                       <p className="text-sm text-error-600 bg-error-50 rounded-xl p-3">{orderStatus.msg}</p>
                     )}
-                    
+
                     <div className="flex gap-2">
                       <button
                         onClick={() => setShowOrderModal(false)}
@@ -519,13 +532,13 @@ export default function ListingDetailPage() {
                       </button>
                       <button
                         onClick={handleOrder}
-                        disabled={orderStatus.type === 'loading' || !session || !isBalanceSufficient}
-                        className={`flex-1 ${isBalanceSufficient ? 'btn-primary' : 'btn-primary opacity-50 cursor-not-allowed'}`}
+                        disabled={orderStatus.type === 'loading' || !session}
+                        className="btn-primary flex-1"
                       >
                         {orderStatus.type === 'loading' ? (
                           <span className="flex items-center gap-2">
                             <Loader2 size={18} className="animate-spin" />
-                            جاري الدفع...
+                            جاري الإرسال...
                           </span>
                         ) : (
                           <span className="flex items-center gap-2">

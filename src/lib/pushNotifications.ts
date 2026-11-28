@@ -1,6 +1,8 @@
 import { supabase } from '@/lib/supabase';
 
-const VAPID_PUBLIC_KEY = 'BOoAHmos05CDEDOK9CPDwsfKt1J8TyL1t_x9Km34PoFTrHlTifM1qMkdVAwSpPKZ4mFsQX1ABkp-vnXZAYqXecw';
+const VAPID_PUBLIC_KEY =
+  import.meta.env.VITE_VAPID_PUBLIC_KEY ||
+  'BOoAHmos05CDEDOK9CPDwsfKt1J8TyL1t_x9Km34PoFTrHlTifM1qMkdVAwSpPKZ4mFsQX1ABkp-vnXZAYqXecw';
 
 function urlBase64ToUint8Array(base64String: string) {
   const cleanKey = base64String.trim();
@@ -14,13 +16,27 @@ function urlBase64ToUint8Array(base64String: string) {
   return outputArray;
 }
 
-export async function subscribeToPushNotifications(userId: string) {
+export async function subscribeToPushNotifications(_userId?: string) {
   try {
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
       return { granted: false, error: 'المتصفح لا يدعم إشعارات Push.' };
     }
 
-    const permission = await Notification.requestPermission();
+    // التحقق من جلسة المصادقة الفعلية لمطابقة شرط RLS (auth.uid() = user_id)
+    const {
+      data: { user: authUser },
+    } = await supabase.auth.getUser();
+
+    const targetAuthUserId = authUser?.id || _userId;
+    if (!targetAuthUserId) {
+      return { granted: false, error: 'يجب تسجيل الدخول لتفعيل الإشعارات.' };
+    }
+
+    const permission =
+      Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission();
+
     if (permission !== 'granted') {
       return { granted: false, error: `تم رفض الإذن من المتصفح (${permission}).` };
     }
@@ -43,7 +59,7 @@ export async function subscribeToPushNotifications(userId: string) {
 
     const { error } = await supabase.from('push_subscriptions').upsert(
       {
-        user_id: userId,
+        user_id: targetAuthUserId,
         endpoint: subJson.endpoint,
         p256dh: subJson.keys.p256dh,
         auth: subJson.keys.auth,
@@ -56,7 +72,8 @@ export async function subscribeToPushNotifications(userId: string) {
     }
 
     return { granted: true, error: null };
-  } catch (err: any) {
-    return { granted: false, error: err?.message || 'حدث خطأ غير متوقع أثناء التفعيل.' };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'حدث خطأ غير متوقع أثناء التفعيل.';
+    return { granted: false, error: message };
   }
 }

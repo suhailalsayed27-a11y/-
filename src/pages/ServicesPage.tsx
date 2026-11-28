@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Search, SlidersHorizontal, X, Inbox, ShieldCheck, Sparkles, Clock
+  Search, SlidersHorizontal, X, Inbox, ShieldCheck, Sparkles, Clock, AlertCircle
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -22,6 +22,7 @@ export default function ServicesPage() {
   const { categories, cities, loading } = useStaticData();
   const [listings, setListings] = useState<Listing[]>([]);
   const [loadingListings, setLoadingListings] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
 
   const [search, setSearch] = useState(searchParams.get('q') || '');
@@ -51,25 +52,48 @@ export default function ServicesPage() {
 
   const fetchListings = useCallback(async () => {
     setLoadingListings(true);
+    setFetchError(null);
+
     let query = supabase
       .from('listings')
-      .select('*, category:categories(*), provider:profiles(*)')
+      .select('*, category:categories(*), provider:profiles(*), images:listing_images(*)')
       .eq('status', 'published')
       .order('featured', { ascending: false })
       .order('rating', { ascending: false });
 
-    if (search.trim()) query = query.ilike('service_name', `%${search.trim()}%`);
+    const sanitizedSearch = search.trim().replace(/[%_\\]/g, '');
+    if (sanitizedSearch) {
+      query = query.or(`service_name.ilike.%${sanitizedSearch}%,description.ilike.%${sanitizedSearch}%`);
+    }
+
     if (category) {
       const cat = categories.find((c) => c.name === category);
       if (cat) query = query.eq('category_id', cat.id);
     }
     if (city) query = query.eq('city', city);
-    if (minPrice) query = query.gte('price', Number(minPrice));
-    if (maxPrice) query = query.lte('price', Number(maxPrice));
-    if (minRating) query = query.gte('rating', Number(minRating));
 
-    const { data } = await query.limit(80);
-    setListings((data as Listing[]) || []);
+    const parsedMin = Number(minPrice);
+    if (minPrice !== '' && Number.isFinite(parsedMin) && parsedMin >= 0) {
+      query = query.gte('price', parsedMin);
+    }
+
+    const parsedMax = Number(maxPrice);
+    if (maxPrice !== '' && Number.isFinite(parsedMax) && parsedMax >= 0) {
+      query = query.lte('price', parsedMax);
+    }
+
+    const parsedRating = Number(minRating);
+    if (minRating !== '' && Number.isFinite(parsedRating)) {
+      query = query.gte('rating', parsedRating);
+    }
+
+    const { data, error } = await query.limit(80);
+    if (error) {
+      setFetchError('تعذر تحميل قائمة الخدمات حالياً، يرجى المحاولة مرة أخرى.');
+      setListings([]);
+    } else {
+      setListings((data as Listing[]) || []);
+    }
     setLoadingListings(false);
   }, [search, category, city, minPrice, maxPrice, minRating, categories]);
 
@@ -257,10 +281,24 @@ export default function ServicesPage() {
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && applyFilters()}
                 placeholder="ابحث عن خدمة..."
-                className="input-field !pr-11"
+                className="input-field !pr-11 !pl-9"
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    syncUrlParams({ q: '' });
+                  }}
+                  aria-label="مسح البحث"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  <X size={16} />
+                </button>
+              )}
             </div>
             <button
+              type="button"
               onClick={() => setShowFilters(!showFilters)}
               className={`flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-colors ${
                 activeFilters > 0 ? 'bg-primary-50 text-primary-700 ring-1 ring-primary-200' : 'bg-slate-100 text-slate-600'
@@ -316,11 +354,23 @@ export default function ServicesPage() {
               <span className={`h-2 w-2 rounded-full ${availableOnly ? 'bg-white' : 'bg-emerald-500'}`} />
               متاحون الآن
             </button>
+
+            {activeFilters > 0 && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold text-slate-500 hover:bg-slate-100"
+              >
+                <X size={13} />
+                مسح الكل
+              </button>
+            )}
           </div>
 
           {/* Quick category tabs */}
           <div className="mt-4 flex gap-2 overflow-x-auto no-scrollbar pb-1">
             <button
+              type="button"
               onClick={() => handleSelectCategory('')}
               className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold transition-colors ${
                 !category ? 'bg-primary-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -330,6 +380,7 @@ export default function ServicesPage() {
             </button>
             {categories.map((c) => (
               <button
+                type="button"
                 key={c.id}
                 onClick={() => handleSelectCategory(c.name)}
                 className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold transition-colors ${
@@ -348,12 +399,12 @@ export default function ServicesPage() {
         <div className="fixed inset-0 z-50 md:relative md:z-auto" onClick={() => setShowFilters(false)}>
           <div className="absolute inset-0 bg-black/30 md:hidden" />
           <div
-            className="absolute bottom-0 left-0 right-0 rounded-t-3xl bg-white p-6 md:relative md:rounded-3xl md:max-w-md md:mx-auto md:mt-4 animate-slide-up max-h-[85vh] overflow-y-auto"
+            className="absolute bottom-0 left-0 right-0 rounded-t-3xl bg-white p-6 md:relative md:rounded-3xl md:max-w-md md:mx-auto md:mt-4 md:border md:border-slate-200 md:shadow-lg animate-slide-up max-h-[85vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-black text-slate-800">الفلاتر والمطابقة</h3>
-              <button onClick={() => setShowFilters(false)} className="text-slate-400 hover:text-slate-600">
+              <button type="button" onClick={() => setShowFilters(false)} className="text-slate-400 hover:text-slate-600">
                 <X size={22} />
               </button>
             </div>
@@ -399,8 +450,8 @@ export default function ServicesPage() {
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-2">السعر (ر.ي)</label>
                 <div className="flex gap-2">
-                  <input type="number" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} placeholder="من" className="input-field" />
-                  <input type="number" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} placeholder="إلى" className="input-field" />
+                  <input type="number" min="0" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} placeholder="من" className="input-field" />
+                  <input type="number" min="0" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} placeholder="إلى" className="input-field" />
                 </div>
               </div>
 
@@ -416,10 +467,10 @@ export default function ServicesPage() {
               </div>
 
               <div className="flex gap-2 pt-2">
-                <button onClick={clearFilters} className="btn-ghost flex-1 !bg-slate-100">
+                <button type="button" onClick={clearFilters} className="btn-ghost flex-1 !bg-slate-100">
                   مسح الفلاتر
                 </button>
-                <button onClick={applyFilters} className="btn-primary flex-1">
+                <button type="button" onClick={applyFilters} className="btn-primary flex-1">
                   تطبيق
                 </button>
               </div>
@@ -430,6 +481,18 @@ export default function ServicesPage() {
 
       {/* Results */}
       <div className="mx-auto max-w-6xl px-4 py-6">
+        {fetchError && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-error-200 bg-error-50 p-4 text-xs font-bold text-error-700">
+            <div className="flex items-center gap-2">
+              <AlertCircle size={16} className="shrink-0" />
+              <span>{fetchError}</span>
+            </div>
+            <button type="button" onClick={fetchListings} className="underline">
+              إعادة المحاولة
+            </button>
+          </div>
+        )}
+
         <div className="flex items-center justify-between mb-4">
           <p className="text-sm text-slate-500">
             {loadingListings ? 'جاري التحميل...' : `${displayedListings.length} خدمة متاحة`}
@@ -462,7 +525,7 @@ export default function ServicesPage() {
             <h3 className="text-lg font-bold text-slate-700 mb-1">لا توجد خدمات مطابقة</h3>
             <p className="text-sm text-slate-400">جرّب تعديل الفلاتر أو البحث بكلمات أخرى</p>
             {activeFilters > 0 && (
-              <button onClick={clearFilters} className="btn-ghost mt-4 !bg-slate-100">
+              <button type="button" onClick={clearFilters} className="btn-ghost mt-4 !bg-slate-100">
                 مسح الفلاتر
               </button>
             )}

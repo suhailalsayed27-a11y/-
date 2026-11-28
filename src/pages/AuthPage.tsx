@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   Mail, Lock, User as UserIcon, Eye, EyeOff, ArrowLeft,
-  AlertCircle, KeyRound, Building2, UserCheck
+  AlertCircle, KeyRound, Building2, UserCheck, CheckCircle2
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
@@ -34,12 +34,29 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
 
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [forgotSent, setForgotSent] = useState(false);
 
+  const persistPendingAccountData = (
+    type: 'individual' | 'business',
+    bName: string,
+    bType: string
+  ) => {
+    localStorage.setItem('pending_account_type', type);
+    if (type === 'business') {
+      localStorage.setItem('pending_business_name', bName.trim());
+      localStorage.setItem('pending_business_type', bType);
+    } else {
+      localStorage.removeItem('pending_business_name');
+      localStorage.removeItem('pending_business_type');
+    }
+  };
+
   const handleGoogleAuth = async () => {
     setError(null);
+    setInfoMessage(null);
 
     if (mode === 'signup') {
       if (!accountType) {
@@ -55,14 +72,7 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
     setGoogleLoading(true);
 
     if (accountType) {
-      localStorage.setItem('pending_account_type', accountType);
-      if (accountType === 'business') {
-        localStorage.setItem('pending_business_name', businessName.trim());
-        localStorage.setItem('pending_business_type', businessType);
-      } else {
-        localStorage.removeItem('pending_business_name');
-        localStorage.removeItem('pending_business_type');
-      }
+      persistPendingAccountData(accountType, businessName, businessType);
     }
 
     const { error } = await supabase.auth.signInWithOAuth({
@@ -85,12 +95,17 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMessage(null);
     setLoading(true);
 
     if (mode === 'signin') {
-      const { error } = await signIn(email, password);
+      const { error } = await signIn(email.trim(), password);
       if (error) {
-        setError(error === 'Invalid login credentials' ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة' : error);
+        setError(
+          error === 'Invalid login credentials'
+            ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة'
+            : error
+        );
         setLoading(false);
       } else {
         const from = (location.state as { from?: string })?.from || '/';
@@ -113,15 +128,17 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
         return;
       }
 
-      const { error } = await signUp(email, password, fullName, accountType);
+      // حفظ بيانات الحساب مؤقتاً لضمان تطبيقها سواء تم تفعيل الجلسة فوراً أو بعد تأكيد البريد
+      persistPendingAccountData(accountType, businessName, businessType);
+
+      const { error } = await signUp(email.trim(), password, fullName.trim(), accountType);
       if (error) {
         setError(error === 'User already registered' ? 'هذا البريد مسجل بالفعل' : error);
         setLoading(false);
       } else {
-        // حفظ بيانات المنشأة في ملف المستخدم عبر auth_user_id فور إنشاء الحساب
-        if (accountType === 'business') {
-          const { data: userData } = await supabase.auth.getUser();
-          if (userData?.user) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (sessionData.session) {
+          if (accountType === 'business') {
             await supabase
               .from('profiles')
               .update({
@@ -129,14 +146,19 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
                 business_name: businessName.trim(),
                 business_type: businessType,
               })
-              .eq('auth_user_id', userData.user.id);
-            await refreshProfile();
+              .eq('auth_user_id', sessionData.session.user.id);
           }
+          await refreshProfile();
+          navigate('/profile', { replace: true });
+        } else {
+          setLoading(false);
+          setInfoMessage(
+            'تم إنشاء الحساب بنجاح! يرجى التحقق من بريدك الإلكتروني لتفعيل الحساب ثم تسجيل الدخول.'
+          );
         }
-        navigate('/profile', { replace: true });
       }
     } else if (mode === 'forgot') {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
         redirectTo: `${window.location.origin}/auth/signin`,
       });
       if (error) {
@@ -367,6 +389,13 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
                 <div className="flex items-center gap-2 rounded-xl bg-error-50 px-4 py-3 text-sm text-error-700">
                   <AlertCircle size={18} className="shrink-0" />
                   {error}
+                </div>
+              )}
+
+              {infoMessage && (
+                <div className="flex items-center gap-2 rounded-xl bg-success-50 px-4 py-3 text-sm text-success-700">
+                  <CheckCircle2 size={18} className="shrink-0" />
+                  {infoMessage}
                 </div>
               )}
 

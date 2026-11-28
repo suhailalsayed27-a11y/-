@@ -17,9 +17,11 @@ type WalletAccount = {
 
 type WalletTransaction = {
   id: string;
-  type: string;
+  wallet_id: string | null;
+  type: string | null;
   amount: number;
-  status: string;
+  status: string | null;
+  reference_id: string | null;
   description: string | null;
   created_at: string;
 };
@@ -33,6 +35,8 @@ type Withdrawal = {
 };
 
 const transactionLabels: Record<string, string> = {
+  deposit: 'إيداع مستحقات / رصيد',
+  withdrawal: 'دفع / سحب رصيد',
   PAYMENT: 'دفع خدمة',
   COMMISSION: 'عمولة مَهَرَة',
   EARNING: 'مستحقات خدمة',
@@ -42,6 +46,14 @@ const transactionLabels: Record<string, string> = {
   RELEASE: 'تحرير مبلغ معلّق',
   DISPUTE_HOLD: 'مبلغ قيد النزاع',
   ADJUSTMENT: 'تسوية إدارية',
+};
+
+const withdrawalStatusLabels: Record<string, string> = {
+  REQUESTED: 'قيد المراجعة',
+  PROCESSING: 'جاري التحويل',
+  COMPLETED: 'مكتمل',
+  REJECTED: 'مرفوض',
+  FAILED: 'فشل التحويل',
 };
 
 export default function WalletPage() {
@@ -55,16 +67,65 @@ export default function WalletPage() {
   const loadWallet = useCallback(async () => {
     if (!profile) return;
     setLoadingWallet(true);
-    const [walletRes, transactionsRes, withdrawalsRes] = await Promise.all([
-      supabase.from('wallet_accounts').select('available_balance, pending_balance, total_earnings, total_paid, total_withdrawn, total_fees, currency').eq('profile_id', profile.id).maybeSingle(),
-      supabase.from('wallet_transactions').select('id, type, amount, status, description, created_at').eq('profile_id', profile.id).order('created_at', { ascending: false }).limit(30),
-      supabase.from('withdrawals').select('id, amount, status, provider, created_at').eq('profile_id', profile.id).order('created_at', { ascending: false }).limit(10),
+
+    const userIds = Array.from(
+      new Set([profile.auth_user_id, profile.id, session?.user?.id].filter((id): id is string => Boolean(id)))
+    );
+
+    const [walletAccountRes, legacyWalletsRes, withdrawalsRes] = await Promise.all([
+      supabase
+        .from('wallet_accounts')
+        .select('available_balance, pending_balance, total_earnings, total_paid, total_withdrawn, total_fees, currency')
+        .eq('profile_id', profile.id)
+        .maybeSingle(),
+      supabase
+        .from('wallets')
+        .select('id, balance')
+        .in('user_id', userIds),
+      supabase
+        .from('withdrawals')
+        .select('id, amount, status, provider, created_at')
+        .eq('profile_id', profile.id)
+        .order('created_at', { ascending: false })
+        .limit(10),
     ]);
-    setWallet((walletRes.data as WalletAccount | null) || null);
-    setTransactions((transactionsRes.data as WalletTransaction[]) || []);
+
+    const legacyWallets = legacyWalletsRes.data || [];
+    const walletIds = legacyWallets.map((w) => w.id).filter(Boolean);
+
+    let fetchedTransactions: WalletTransaction[] = [];
+    if (walletIds.length > 0) {
+      const { data: txData } = await supabase
+        .from('wallet_transactions')
+        .select('id, wallet_id, type, amount, status, reference_id, description, created_at')
+        .in('wallet_id', walletIds)
+        .order('created_at', { ascending: false })
+        .limit(30);
+
+      fetchedTransactions = (txData as WalletTransaction[]) || [];
+    }
+
+    if (walletAccountRes.data) {
+      setWallet(walletAccountRes.data as WalletAccount);
+    } else if (legacyWallets.length > 0) {
+      const fallbackBalance = legacyWallets.reduce((sum, w) => sum + Number(w.balance || 0), 0);
+      setWallet({
+        available_balance: fallbackBalance,
+        pending_balance: 0,
+        total_earnings: 0,
+        total_paid: 0,
+        total_withdrawn: 0,
+        total_fees: 0,
+        currency: 'YER',
+      });
+    } else {
+      setWallet(null);
+    }
+
+    setTransactions(fetchedTransactions);
     setWithdrawals((withdrawalsRes.data as Withdrawal[]) || []);
     setLoadingWallet(false);
-  }, [profile]);
+  }, [profile, session?.user?.id]);
 
   useEffect(() => {
     if (!loading && !session) navigate('/auth/signin', { state: { from: '/wallet' } });
@@ -76,7 +137,7 @@ export default function WalletPage() {
 
   if (!session || !profile) return null;
 
-  const currency = wallet?.currency === 'YER' ? 'ريال يمني' : wallet?.currency || 'YER';
+  const currency = wallet?.currency === 'YER' ? 'ريال يمني' : wallet?.currency || 'ريال يمني';
   const amount = (value: number | undefined) => `${formatYER(Number(value || 0))} ${currency}`;
 
   return (
@@ -116,10 +177,22 @@ export default function WalletPage() {
             </div>
 
             <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
-              <div className="card p-4"><p className="text-xs text-slate-400">إجمالي الأرباح</p><p className="mt-2 text-lg font-black text-success-600">{amount(wallet?.total_earnings)}</p></div>
-              <div className="card p-4"><p className="text-xs text-slate-400">المبالغ المعلقة</p><p className="mt-2 text-lg font-black text-orange-600">{amount(wallet?.pending_balance)}</p></div>
-              <div className="card p-4"><p className="text-xs text-slate-400">إجمالي المدفوعات</p><p className="mt-2 text-lg font-black text-primary-600">{amount(wallet?.total_paid)}</p></div>
-              <div className="card p-4"><p className="text-xs text-slate-400">عمولات مَهَرَة</p><p className="mt-2 text-lg font-black text-slate-700">{amount(wallet?.total_fees)}</p></div>
+              <div className="card p-4">
+                <p className="text-xs text-slate-400">إجمالي الأرباح</p>
+                <p className="mt-2 text-lg font-black text-success-600">{amount(wallet?.total_earnings)}</p>
+              </div>
+              <div className="card p-4">
+                <p className="text-xs text-slate-400">المبالغ المعلقة</p>
+                <p className="mt-2 text-lg font-black text-orange-600">{amount(wallet?.pending_balance)}</p>
+              </div>
+              <div className="card p-4">
+                <p className="text-xs text-slate-400">إجمالي المدفوعات</p>
+                <p className="mt-2 text-lg font-black text-primary-600">{amount(wallet?.total_paid)}</p>
+              </div>
+              <div className="card p-4">
+                <p className="text-xs text-slate-400">عمولات مَهَرَة</p>
+                <p className="mt-2 text-lg font-black text-slate-700">{amount(wallet?.total_fees)}</p>
+              </div>
             </div>
 
             <div className="mb-6 rounded-2xl border border-orange-100 bg-orange-50 p-4">
@@ -127,22 +200,36 @@ export default function WalletPage() {
                 <LockKeyhole size={20} className="mt-0.5 shrink-0 text-orange-600" />
                 <div>
                   <h2 className="font-bold text-orange-800">السحب الإلكتروني قريبًا</h2>
-                  <p className="mt-1 text-sm leading-relaxed text-orange-700">سيظهر زر السحب بعد ربط مزود دفع موثوق وتفعيل وسيلة استلام. لن يتم تنفيذ أي تحويل حقيقي من هذه الصفحة حاليًا.</p>
+                  <p className="mt-1 text-sm leading-relaxed text-orange-700">
+                    سيظهر زر السحب بعد ربط مزود دفع موثوق وتفعيل وسيلة استلام. لن يتم تنفيذ أي تحويل حقيقي من هذه الصفحة حاليًا.
+                  </p>
                 </div>
               </div>
-              <button disabled className="mt-4 flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-orange-200 px-4 py-3 text-sm font-bold text-orange-500">
+              <button
+                disabled
+                className="mt-4 flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-orange-200 px-4 py-3 text-sm font-bold text-orange-500"
+              >
                 <ArrowDownToLine size={18} /> سحب الأموال غير متاح بعد
               </button>
             </div>
 
             <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-5">
               <div className="mb-4 flex items-center justify-between gap-3">
-                <div><h2 className="font-bold text-slate-800">طرق استلام الأموال</h2><p className="mt-1 text-xs text-slate-400">أضف جيب أو حسابًا بنكيًا بعد تفعيل التكامل.</p></div>
+                <div>
+                  <h2 className="font-bold text-slate-800">طرق استلام الأموال</h2>
+                  <p className="mt-1 text-xs text-slate-400">أضف جيب أو حسابًا بنكيًا بعد تفعيل التكامل.</p>
+                </div>
                 <LockKeyhole size={18} className="text-slate-400" />
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-xl border border-dashed border-slate-200 p-4"><p className="font-bold text-slate-700">جيب</p><p className="mt-1 text-xs text-slate-400">قريبًا بعد توفير API الرسمي</p></div>
-                <div className="rounded-xl border border-dashed border-slate-200 p-4"><p className="font-bold text-slate-700">حساب بنكي</p><p className="mt-1 text-xs text-slate-400">قريبًا حسب سياسة مَهَرَة</p></div>
+                <div className="rounded-xl border border-dashed border-slate-200 p-4">
+                  <p className="font-bold text-slate-700">جيب</p>
+                  <p className="mt-1 text-xs text-slate-400">قريبًا بعد توفير API الرسمي</p>
+                </div>
+                <div className="rounded-xl border border-dashed border-slate-200 p-4">
+                  <p className="font-bold text-slate-700">حساب بنكي</p>
+                  <p className="mt-1 text-xs text-slate-400">قريبًا حسب سياسة مَهَرَة</p>
+                </div>
               </div>
             </div>
 
@@ -152,8 +239,18 @@ export default function WalletPage() {
                 <div className="space-y-3">
                   {withdrawals.map((withdrawal) => (
                     <div key={withdrawal.id} className="flex items-center justify-between gap-3 text-sm">
-                      <div><p className="font-bold text-slate-700">{withdrawal.provider || 'مزود غير محدد'}</p><p className="text-xs text-slate-400">{new Date(withdrawal.created_at).toLocaleDateString('ar-EG')}</p></div>
-                      <div className="text-left"><p className="font-black text-slate-700">{amount(withdrawal.amount)}</p><p className="text-xs text-orange-600">{withdrawal.status === 'REQUESTED' ? 'قيد المراجعة' : withdrawal.status}</p></div>
+                      <div>
+                        <p className="font-bold text-slate-700">{withdrawal.provider || 'مزود غير محدد'}</p>
+                        <p className="text-xs text-slate-400">
+                          {new Date(withdrawal.created_at).toLocaleDateString('ar-EG')}
+                        </p>
+                      </div>
+                      <div className="text-left">
+                        <p className="font-black text-slate-700">{amount(withdrawal.amount)}</p>
+                        <p className="text-xs text-orange-600">
+                          {withdrawalStatusLabels[withdrawal.status] || withdrawal.status}
+                        </p>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -172,17 +269,38 @@ export default function WalletPage() {
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100">
-                  {transactions.map((transaction) => (
-                    <div key={transaction.id} className="flex items-center justify-between gap-3 px-5 py-4">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-slate-700">{transactionLabels[transaction.type] || transaction.type}</p>
-                        <p className="mt-1 text-xs text-slate-400">{transaction.description || 'عملية مالية'} · {new Date(transaction.created_at).toLocaleDateString('ar-EG')}</p>
+                  {transactions.map((transaction) => {
+                    const txType = transaction.type || '';
+                    const isDebit = txType === 'withdrawal' || txType === 'PAYOUT' || txType === 'PAYMENT' || txType === 'COMMISSION' || transaction.amount < 0;
+                    const absAmount = Math.abs(Number(transaction.amount || 0));
+
+                    return (
+                      <div key={transaction.id} className="flex items-center justify-between gap-3 px-5 py-4">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <p className="truncate text-sm font-bold text-slate-700">
+                              {transactionLabels[txType] || txType || 'عملية مالية'}
+                            </p>
+                            {transaction.status === 'pending' && (
+                              <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[11px] font-bold text-orange-600">
+                                معلّق
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 text-xs text-slate-400">
+                            {transaction.description || 'عملية مالية'} · {new Date(transaction.created_at).toLocaleDateString('ar-EG')}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 text-sm font-black ${isDebit ? 'text-slate-700' : 'text-success-600'}`}
+                          dir="ltr"
+                        >
+                          {isDebit ? '-' : '+'}
+                          {formatYER(absAmount)}
+                        </span>
                       </div>
-                      <span className={`shrink-0 text-sm font-black ${transaction.amount >= 0 ? 'text-success-600' : 'text-slate-700'}`} dir="ltr">
-                        {transaction.amount > 0 ? '+' : ''}{formatYER(transaction.amount)}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

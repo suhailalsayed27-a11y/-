@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   MapPin, LogOut, Plus, ClipboardList, Star, Shield, ShieldCheck, Phone, Briefcase,
@@ -50,15 +50,14 @@ const JOB_TYPE_LABELS: Record<string, string> = {
   temporary: 'عمل مؤقت',
 };
 
-// ضغط الصورة وتحويلها إلى ArrayBuffer بصيغة JPEG لتفادي خطأ Load failed في Safari iOS
-async function prepareImageForUpload(file: File): Promise<ArrayBuffer> {
+// ضغط الصورة وتحويلها إلى ArrayBuffer بصيغة JPEG لتسريع الرفع وتفادي أخطاء Safari iOS
+async function prepareImageForUpload(file: File, maxDim = 1280, quality = 0.8): Promise<ArrayBuffer> {
   return new Promise((resolve) => {
     const objectUrl = URL.createObjectURL(file);
     const img = new Image();
 
     img.onload = () => {
       try {
-        const maxDim = 1280;
         let { width, height } = img;
         if (width > maxDim || height > maxDim) {
           if (width > height) {
@@ -91,7 +90,7 @@ async function prepareImageForUpload(file: File): Promise<ArrayBuffer> {
             }
           },
           'image/jpeg',
-          0.8
+          quality
         );
       } catch {
         URL.revokeObjectURL(objectUrl);
@@ -153,8 +152,10 @@ export default function ProfilePage() {
   const [availableShifts, setAvailableShifts] = useState<string[]>([]);
   const [editBio, setEditBio] = useState('');
   const [editAvatar, setEditAvatar] = useState<string | null>(null);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
 
   // Identity Verification State
   const [frontFile, setFrontFile] = useState<File | null>(null);
@@ -180,14 +181,14 @@ export default function ProfilePage() {
     if (profile && (profile.account_type as string) === 'business' && tab === 'services') {
       setTab('jobs');
     }
-  }, [profile]);
+  }, [profile, tab]);
 
-  const fetchUserData = async () => {
+  const fetchUserData = useCallback(async () => {
     if (!profile) return;
     const [listRes, orderRes] = await Promise.all([
       supabase
         .from('listings')
-        .select('*, category:categories(*), provider:profiles(*)')
+        .select('*, category:categories(*), provider:profiles(*), images:listing_images(*)')
         .eq('provider_id', profile.id)
         .order('created_at', { ascending: false }),
       supabase
@@ -233,12 +234,12 @@ export default function ProfilePage() {
         .order('created_at', { ascending: false });
       setMyReviews((revRes.data as Review[]) || []);
     }
-  };
+  }, [profile]);
 
   useEffect(() => {
     if (!profile) return;
     const p = profile as any;
-    setEditName(profile.full_name);
+    setEditName(profile.full_name || '');
     setEditBusinessName(p.business_name || '');
     setEditBusinessType(p.business_type || '');
     setEditPhone(profile.phone || '');
@@ -251,9 +252,10 @@ export default function ProfilePage() {
     setAvailableShifts(Array.isArray(p.available_shifts) ? p.available_shifts : []);
     setEditBio(profile.bio || '');
     setEditAvatar(profile.avatar_url);
+    setAvatarFile(null);
 
     fetchUserData();
-  }, [profile]);
+  }, [profile, fetchUserData]);
 
   const toggleShift = (shiftId: string) => {
     setAvailableShifts((prev) =>
@@ -279,7 +281,7 @@ export default function ProfilePage() {
   };
 
   const handleDeleteJob = async (jobId: string) => {
-    if (!confirm('هل أنت متأكد من حذف إعلان الوظيفة؟')) return;
+    if (!window.confirm('هل أنت متأكد من حذف إعلان الوظيفة؟')) return;
     const { error } = await supabase.from('jobs').delete().eq('id', jobId);
     if (!error) {
       fetchUserData();
@@ -401,8 +403,14 @@ export default function ProfilePage() {
     e.preventDefault();
     if (!editingListing || !profile) return;
 
+    const numericPrice = Number(editPrice);
     if (!editServiceName.trim() || !editCategoryId || !editServiceCity || !editPrice) {
       setListingEditError('يرجى ملء جميع الحقول المطلوبة');
+      return;
+    }
+
+    if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
+      setListingEditError('يرجى إدخال سعر صحيح أكبر من صفر');
       return;
     }
 
@@ -417,9 +425,9 @@ export default function ProfilePage() {
         service_name: editServiceName.trim(),
         category_id: editCategoryId,
         city: editServiceCity,
-        description: editDescription.trim(),
-        price: Number(editPrice),
-        experience: editExperience.trim(),
+        description: editDescription.trim() || null,
+        price: numericPrice,
+        experience: editExperience.trim() || null,
         status: nextStatus,
         rejection_reason: null,
       })
@@ -438,55 +446,119 @@ export default function ProfilePage() {
   };
 
   const handleDeleteListing = async (id: string) => {
-    if (!confirm('هل أنت متأكد من حذف هذه الخدمة؟')) return;
+    if (!window.confirm('هل أنت متأكد من حذف هذه الخدمة؟')) return;
     const { error } = await supabase.from('listings').delete().eq('id', id);
     if (!error) {
       setMyListings((prev) => prev.filter((item) => item.id !== id));
     }
   };
 
-  const handleSaveProfile = async () => {
-    if (!profile) return;
-    setSavingProfile(true);
-    const { error } = await supabase
-      .from('profiles')
-      .update({
-        full_name: editName,
-        ...(isBusiness
-          ? {
-              business_name: editBusinessName.trim() || null,
-              business_type: editBusinessType || null,
-            }
-          : {
-              open_to_work: openToWork,
-              desired_roles: desiredRoles,
-            }),
-        phone: editPhone,
-        city: editCity,
-        district: editDistrict.trim() || null,
-        experience_years: Number(editExperienceYears) || 0,
-        is_available_now: isAvailableNow,
-        available_shifts: availableShifts,
-        bio: editBio,
-        avatar_url: editAvatar,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', profile.id);
-
-    if (!error) {
-      setProfileSaved(true);
-      await refreshProfile();
-      setTimeout(() => setProfileSaved(false), 2000);
-    }
-    setSavingProfile(false);
-  };
-
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => setEditAvatar(ev.target?.result as string);
-    reader.readAsDataURL(file);
+    if (editAvatar && editAvatar.startsWith('blob:')) {
+      URL.revokeObjectURL(editAvatar);
+    }
+    setAvatarFile(file);
+    setEditAvatar(URL.createObjectURL(file));
+    e.target.value = '';
+  };
+
+  const handleSaveProfile = async () => {
+    if (!profile) return;
+    setProfileError(null);
+
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
+      setProfileError(isBusiness ? 'يرجى إدخال اسم المسؤول أو المدير' : 'يرجى إدخال الاسم الكامل');
+      return;
+    }
+
+    if (isBusiness && !editBusinessName.trim()) {
+      setProfileError('يرجى إدخال اسم المنشأة أو الشركة');
+      return;
+    }
+
+    setSavingProfile(true);
+    let finalAvatarUrl = editAvatar;
+
+    try {
+      // رفع الصورة الشخصية المضغوطة إلى Storage بدلاً من حفظ Base64 في قاعدة البيانات
+      if (avatarFile && session?.user) {
+        const avatarBuffer = await prepareImageForUpload(avatarFile, 512, 0.82);
+        const uid = session.user.id;
+        const avatarPath = `${uid}/avatar-${Date.now()}.jpg`;
+
+        let uploadedBucket = 'avatars';
+        const { error: avatarUploadErr } = await supabase.storage
+          .from('avatars')
+          .upload(avatarPath, avatarBuffer, { contentType: 'image/jpeg', upsert: true });
+
+        if (avatarUploadErr) {
+          // مسار احتياطي إلى listing-images في حال عدم وجود حاوية avatars منفصلة
+          uploadedBucket = 'listing-images';
+          const fallbackPath = `${profile.id}/avatar-${Date.now()}.jpg`;
+          const { error: fallbackErr } = await supabase.storage
+            .from('listing-images')
+            .upload(fallbackPath, avatarBuffer, { contentType: 'image/jpeg', upsert: true });
+
+          if (fallbackErr) {
+            throw fallbackErr;
+          }
+
+          const { data: fallbackUrlData } = supabase.storage
+            .from(uploadedBucket)
+            .getPublicUrl(fallbackPath);
+          finalAvatarUrl = fallbackUrlData?.publicUrl || null;
+        } else {
+          const { data: avatarUrlData } = supabase.storage
+            .from(uploadedBucket)
+            .getPublicUrl(avatarPath);
+          finalAvatarUrl = avatarUrlData?.publicUrl || null;
+        }
+      }
+
+      const { error } = await supabase
+        .from('profiles')
+        .update({
+          full_name: trimmedName,
+          ...(isBusiness
+            ? {
+                business_name: editBusinessName.trim() || null,
+                business_type: editBusinessType || null,
+              }
+            : {
+                open_to_work: openToWork,
+                desired_roles: desiredRoles,
+              }),
+          phone: editPhone.trim() || null,
+          city: editCity || null,
+          district: editDistrict.trim() || null,
+          experience_years: Math.max(0, Number(editExperienceYears) || 0),
+          is_available_now: isAvailableNow,
+          available_shifts: availableShifts,
+          bio: editBio.trim() || null,
+          avatar_url: finalAvatarUrl,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', profile.id);
+
+      if (error) {
+        throw error;
+      }
+
+      if (editAvatar && editAvatar.startsWith('blob:')) {
+        URL.revokeObjectURL(editAvatar);
+      }
+      setAvatarFile(null);
+      setProfileSaved(true);
+      await refreshProfile();
+      setTimeout(() => setProfileSaved(false), 2500);
+    } catch (err: any) {
+      setProfileError(err?.message || 'حدث خطأ أثناء حفظ التغييرات، يرجى المحاولة مرة أخرى.');
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
   const handleAdminPromote = async () => {
@@ -504,12 +576,20 @@ export default function ProfilePage() {
     setAdminLoading(false);
   };
 
+  if (loading) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <Loader2 size={32} className="animate-spin text-primary-600" />
+      </div>
+    );
+  }
+
   if (!session || !profile) return null;
 
   const pExtra = profile as any;
   const isVerified = Boolean(pExtra.is_verified || profile.provider_verified);
   const verificationStatus: string = pExtra.verification_status || (isVerified ? 'verified' : 'unverified');
-  const displayName = isBusiness ? (pExtra.business_name || profile.full_name) : profile.full_name;
+  const displayName = (isBusiness ? (pExtra.business_name || profile.full_name) : profile.full_name) || 'مستخدم مَهَرَة';
 
   const tabs: { key: Tab; label: string; count?: number }[] = isBusiness
     ? [
@@ -539,7 +619,7 @@ export default function ProfilePage() {
       <div className="mx-auto max-w-4xl px-4 py-6">
         {/* Profile header */}
         <div className="card overflow-hidden mb-6">
-          <div className="relative h-32 overflow-hidden bg-transparent">
+          <div className="relative h-32 overflow-hidden bg-gradient-to-l from-primary-600 to-primary-800">
             <img
               src="/مهرة1.png"
               alt="شعار مَهَرَة"
@@ -553,7 +633,7 @@ export default function ProfilePage() {
             )}
           </div>
           <div className="px-6 pb-6">
-            <div className="relative z-10 flex items-end gap-4 -mt-4">
+            <div className="relative z-10 flex items-end gap-4 -mt-8">
               {profile.avatar_url ? (
                 <img
                   src={profile.avatar_url}
@@ -562,7 +642,7 @@ export default function ProfilePage() {
                   onError={(e) => { e.currentTarget.style.display = 'none'; e.currentTarget.nextElementSibling?.classList.remove('hidden'); }}
                 />
               ) : null}
-              <div className={`flex h-24 w-24 items-center justify-center rounded-2xl bg-primary-100 text-3xl font-black text-primary-700 ring-4 ring-white shadow-lg ${profile.avatar_url ? 'hidden' : ''}`}>
+              <div className={`flex h-20 w-20 sm:h-24 sm:w-24 items-center justify-center rounded-2xl bg-primary-100 text-3xl font-black text-primary-700 ring-4 ring-white shadow-lg ${profile.avatar_url ? 'hidden' : ''}`}>
                 {displayName.charAt(0)}
               </div>
               <div className="flex-1 pb-1">
@@ -601,6 +681,7 @@ export default function ProfilePage() {
               </div>
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => signOut()}
                   className="btn-ghost !bg-error-50 !text-error-600 hidden sm:flex"
                 >
@@ -687,6 +768,7 @@ export default function ProfilePage() {
           {tabs.map((t) => (
             <button
               key={t.key}
+              type="button"
               onClick={() => setTab(t.key)}
               className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-bold transition-colors ${
                 tab === t.key ? 'bg-primary-600 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'
@@ -1149,7 +1231,7 @@ export default function ProfilePage() {
               <div className="space-y-4">
                 <div className="flex items-center gap-4">
                   {editAvatar ? (
-                    <img src={editAvatar} alt="avatar" className="h-20 w-20 rounded-2xl bg-slate-50 object-contain p-1" />
+                    <img src={editAvatar} alt="avatar" className="h-20 w-20 rounded-2xl bg-slate-50 object-cover p-1" />
                   ) : (
                     <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-primary-100 text-2xl font-bold text-primary-700">
                       {displayName.charAt(0) || '?'}
@@ -1191,7 +1273,7 @@ export default function ProfilePage() {
 
                 <div>
                   <label className="block text-sm font-bold text-slate-700 mb-2">
-                    {isBusiness ? 'اسم المسؤول / المدير' : 'الاسم الكامل'}
+                    {isBusiness ? 'اسم المسؤول / المدير *' : 'الاسم الكامل *'}
                   </label>
                   <input type="text" value={editName} onChange={(e) => setEditName(e.target.value)} className="input-field" />
                 </div>
@@ -1344,6 +1426,13 @@ export default function ProfilePage() {
                   <textarea value={editBio} onChange={(e) => setEditBio(e.target.value)} rows={3} className="input-field resize-none" placeholder={isBusiness ? 'اكتب تعريفاً مختصراً عن نشاط منشأتك...' : 'اكتب نبذة قصيرة عنك...'} />
                 </div>
 
+                {profileError && (
+                  <div className="flex items-center gap-2 rounded-xl bg-error-50 px-4 py-3 text-sm text-error-700">
+                    <AlertCircle size={18} className="shrink-0" />
+                    <span>{profileError}</span>
+                  </div>
+                )}
+
                 {profileSaved && (
                   <div className="flex items-center gap-2 rounded-xl bg-success-50 px-4 py-3 text-sm text-success-700">
                     <CheckCircle size={18} />
@@ -1351,7 +1440,7 @@ export default function ProfilePage() {
                   </div>
                 )}
 
-                <button onClick={handleSaveProfile} disabled={savingProfile} className="btn-primary w-full">
+                <button type="button" onClick={handleSaveProfile} disabled={savingProfile} className="btn-primary w-full">
                   {savingProfile ? (
                     <span className="flex items-center gap-2">
                       <Loader2 size={18} className="animate-spin" />
@@ -1364,6 +1453,7 @@ export default function ProfilePage() {
                 <div className="pt-4 border-t border-slate-100">
                   {!profile.is_admin && !showAdminPromote && (
                     <button
+                      type="button"
                       onClick={() => setShowAdminPromote(true)}
                       className="btn-ghost !text-slate-400 w-full"
                     >
@@ -1375,7 +1465,7 @@ export default function ProfilePage() {
                     <div className="rounded-xl bg-slate-50 p-4 space-y-3">
                       <div className="flex items-center justify-between">
                         <h3 className="text-sm font-bold text-slate-700">ترقية إلى أدمن</h3>
-                        <button onClick={() => { setShowAdminPromote(false); setAdminError(null); }} className="text-slate-400">
+                        <button type="button" onClick={() => { setShowAdminPromote(false); setAdminError(null); }} className="text-slate-400">
                           <X size={18} />
                         </button>
                       </div>
@@ -1393,7 +1483,7 @@ export default function ProfilePage() {
                           {adminError}
                         </div>
                       )}
-                      <button onClick={handleAdminPromote} disabled={adminLoading || !adminCode} className="btn-primary w-full !text-sm">
+                      <button type="button" onClick={handleAdminPromote} disabled={adminLoading || !adminCode} className="btn-primary w-full !text-sm">
                         {adminLoading ? 'جاري...' : 'ترقية'}
                       </button>
                     </div>
@@ -1401,6 +1491,7 @@ export default function ProfilePage() {
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => { signOut(); navigate('/'); }}
                   className="btn-ghost !bg-error-50 !text-error-600 w-full sm:hidden"
                 >
@@ -1543,7 +1634,14 @@ export default function ProfilePage() {
                 <label className="block text-sm font-bold text-slate-700 mb-1.5">التصنيف *</label>
                 <select
                   value={editCategoryId}
-                  onChange={(e) => setEditCategoryId(e.target.value)}
+                  onChange={(e) => {
+                    const nextCatId = e.target.value;
+                    setEditCategoryId(nextCatId);
+                    const nextServices = services.filter((s) => s.category_id === nextCatId);
+                    if (nextServices.length > 0 && !nextServices.some((s) => s.name === editServiceName)) {
+                      setEditServiceName('');
+                    }
+                  }}
                   required
                   className="input-field"
                 >
@@ -1605,7 +1703,7 @@ export default function ProfilePage() {
                     value={editPrice}
                     onChange={(e) => setEditPrice(e.target.value)}
                     required
-                    min="0"
+                    min="1"
                     className="input-field"
                   />
                 </div>
