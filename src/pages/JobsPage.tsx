@@ -14,6 +14,7 @@ interface JobItem {
   description: string;
   job_type: string;
   city: string;
+  business_id?: string;
   salary_min?: number | null;
   salary_max?: number | null;
   created_at: string;
@@ -51,11 +52,39 @@ export default function JobsPage() {
     setLoading(true);
     const { data } = await supabase
       .from('jobs')
-      .select('*, business:profiles!jobs_business_id_fkey(business_name, full_name)')
+      .select('*')
       .eq('status', 'published')
       .order('created_at', { ascending: false });
 
-    setJobs((data as unknown as JobItem[]) || []);
+    const rawJobs = (data as unknown as JobItem[]) || [];
+
+    // جلب بيانات المنشآت العامة من public_profiles
+    const businessIds = Array.from(
+      new Set(rawJobs.map((j) => j.business_id).filter((v): v is string => Boolean(v)))
+    );
+
+    if (businessIds.length > 0) {
+      const { data: businessesData } = await supabase
+        .from('public_profiles')
+        .select('id, business_name, full_name')
+        .in('id', businessIds);
+
+      const businessMap = new Map(
+        (businessesData || []).map((b: Record<string, any>) => [b.id, b])
+      );
+
+      const enrichedJobs = rawJobs.map((job) => ({
+        ...job,
+        business: job.business_id
+          ? (businessMap.get(job.business_id) as JobItem['business'])
+          : undefined,
+      }));
+
+      setJobs(enrichedJobs);
+    } else {
+      setJobs(rawJobs);
+    }
+
     setLoading(false);
   }, []);
 

@@ -56,7 +56,7 @@ export default function PostJobPage() {
     // التحقق من الصلاحيات وحالة الحساب مباشرة من قاعدة البيانات
     const { data: userProfile, error: profileError } = await supabase
       .from('profiles')
-      .select('account_type, is_admin, status, is_suspended')
+      .select('account_type, is_admin, status')
       .eq('id', profile.id)
       .single();
 
@@ -69,8 +69,7 @@ export default function PostJobPage() {
     const dbIsAdmin = userProfile?.is_admin === true;
     const isBlocked =
       !dbIsAdmin &&
-      (userProfile?.is_suspended === true ||
-        userProfile?.status === 'suspended' ||
+      (userProfile?.status === 'suspended' ||
         userProfile?.status === 'banned');
 
     if (isBlocked) {

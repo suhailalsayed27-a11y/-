@@ -17,6 +17,16 @@ const PROGRESS_STEPS: { status: string; label: string }[] = [
   { status: 'completed', label: 'مكتمل والمبلغ مودع' },
 ];
 
+// استخراج المسار النسبي داخل الحاوية سواء حُفظ كمسار مباشر أو كرابط عام قديم
+function extractEvidencePath(rawUrlOrPath: string): string {
+  const marker = '/dispute-evidence/';
+  const idx = rawUrlOrPath.indexOf(marker);
+  if (idx !== -1) {
+    return decodeURIComponent(rawUrlOrPath.slice(idx + marker.length).split('?')[0]);
+  }
+  return rawUrlOrPath;
+}
+
 export default function OrderDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { profile } = useAuth();
@@ -27,6 +37,7 @@ export default function OrderDetailPage() {
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [signedEvidenceUrl, setSignedEvidenceUrl] = useState<string | null>(null);
 
   // Modals state
   const [showDisputeModal, setShowDisputeModal] = useState(false);
@@ -44,12 +55,37 @@ export default function OrderDetailPage() {
     try {
       const { data: orderData, error: orderErr } = await supabase
         .from('orders')
-        .select('*, listing:listings(*), client:profiles!orders_client_id_fkey(*), provider:profiles!orders_provider_id_fkey(*), dispute:disputes(*)')
+        .select('*, listing:listings(*), dispute:disputes(*)')
         .eq('id', id)
         .single();
 
       if (orderErr) throw orderErr;
-      setOrder(orderData as unknown as Order);
+
+      const rawOrder = orderData as unknown as Order;
+
+      // جلب البيانات العامة للعميل ومقدم الخدمة من public_profiles
+      const profileIds = Array.from(
+        new Set([rawOrder.client_id, rawOrder.provider_id].filter((v): v is string => Boolean(v)))
+      );
+
+      if (profileIds.length > 0) {
+        const { data: publicProfilesData } = await supabase
+          .from('public_profiles')
+          .select('*')
+          .in('id', profileIds);
+
+        const profilesMap = new Map(
+          (publicProfilesData || []).map((p: Record<string, unknown>) => [p.id as string, p])
+        );
+
+        setOrder({
+          ...rawOrder,
+          client: (profilesMap.get(rawOrder.client_id) as Order['client']) || undefined,
+          provider: (profilesMap.get(rawOrder.provider_id) as Order['provider']) || undefined,
+        });
+      } else {
+        setOrder(rawOrder);
+      }
 
       const { data: logsData } = await supabase
         .from('order_logs')
@@ -80,6 +116,43 @@ export default function OrderDetailPage() {
       supabase.removeChannel(channel);
     };
   }, [id, fetchOrderData]);
+
+  // توليد رابط مؤقت آمن (Signed URL) لعرض دليل النزاع من الحاوية الخاصة
+  const activeDispute = order
+    ? Array.isArray(order.dispute)
+      ? order.dispute[0]
+      : (order.dispute as Record<string, string | undefined> | undefined)
+    : undefined;
+
+  const rawEvidenceUrl = activeDispute?.evidence_url;
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadSignedEvidence() {
+      if (!rawEvidenceUrl) {
+        setSignedEvidenceUrl(null);
+        return;
+      }
+
+      const filePath = extractEvidencePath(rawEvidenceUrl);
+      const { data, error } = await supabase.storage
+        .from('dispute-evidence')
+        .createSignedUrl(filePath, 3600);
+
+      if (!isMounted) return;
+      if (!error && data?.signedUrl) {
+        setSignedEvidenceUrl(data.signedUrl);
+      } else {
+        setSignedEvidenceUrl(null);
+      }
+    }
+
+    loadSignedEvidence();
+    return () => {
+      isMounted = false;
+    };
+  }, [rawEvidenceUrl]);
 
   if (loading) {
     return (
@@ -171,10 +244,18 @@ export default function OrderDetailPage() {
   const handleEvidenceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      setActionError('صيغة الملف غير مدعومة. يرجى اختيار صورة بصيغة JPG أو PNG أو WebP');
+      return;
+    }
+
     if (file.size > 5 * 1024 * 1024) {
       setActionError('حجم الصورة يجب ألا يتجاوز 5 ميجابايت');
       return;
     }
+
     if (evidencePreview) {
       URL.revokeObjectURL(evidencePreview);
     }
@@ -206,32 +287,30 @@ export default function OrderDetailPage() {
     setActionError(null);
 
     try {
-      let evidenceUrl: string | null = null;
+      let evidencePath: string | null = null;
 
       if (evidenceFile) {
-        const fileExt = evidenceFile.name.split('.').pop();
-        const filePath = `${order.id}/${Date.now()}.${fileExt}`;
+        const fileExt = evidenceFile.name.split('.').pop()?.toLowerCase() || 'jpg';
+        const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${fileExt}`;
+        const filePath = `${order.id}/${profile.id}/${fileName}`;
 
         const { error: uploadError } = await supabase.storage
           .from('dispute-evidence')
-          .upload(filePath, evidenceFile);
+          .upload(filePath, evidenceFile, { upsert: false });
 
         if (uploadError) {
           throw new Error('فشل رفع الصورة: ' + uploadError.message);
         }
 
-        const { data: urlData } = supabase.storage
-          .from('dispute-evidence')
-          .getPublicUrl(filePath);
-
-        evidenceUrl = urlData.publicUrl;
+        // حفظ المسار النسبي داخل الحاوية الخاصة بدلاً من الرابط العام
+        evidencePath = filePath;
       }
 
       const { error } = await supabase.rpc('dispute_order', {
         p_order_id: order.id,
         p_reason: finalReason,
         p_details: disputeDetails.trim(),
-        p_evidence_url: evidenceUrl,
+        p_evidence_url: evidencePath,
       });
 
       if (error) throw error;
@@ -294,7 +373,6 @@ export default function OrderDetailPage() {
   };
 
   const otherParty = isClient ? order.provider : order.client;
-  const activeDispute = Array.isArray(order.dispute) ? order.dispute[0] : (order.dispute as Record<string, string | undefined> | undefined);
   const completionNote = (order as unknown as { completion_note?: string | null }).completion_note;
 
   return (
@@ -423,12 +501,12 @@ export default function OrderDetailPage() {
               <div className="rounded-xl bg-white/80 p-3 text-xs space-y-1.5 border border-orange-200/70">
                 <p><strong className="text-slate-700">السبب:</strong> {activeDispute.reason}</p>
                 {activeDispute.details && <p><strong className="text-slate-700">التفاصيل:</strong> {activeDispute.details}</p>}
-                {activeDispute.evidence_url && (
+                {signedEvidenceUrl && (
                   <div className="pt-1">
                     <p className="font-bold text-slate-700 mb-1">الصورة المرفقة:</p>
-                    <a href={activeDispute.evidence_url} target="_blank" rel="noopener noreferrer">
+                    <a href={signedEvidenceUrl} target="_blank" rel="noopener noreferrer">
                       <img
-                        src={activeDispute.evidence_url}
+                        src={signedEvidenceUrl}
                         alt="دليل النزاع"
                         className="max-h-48 rounded-lg border border-slate-200 object-contain"
                       />
@@ -717,7 +795,7 @@ export default function OrderDetailPage() {
                     <span className="text-xs font-bold text-slate-600">اضغط لاختيار صورة من جهازك</span>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/jpeg,image/png,image/webp"
                       onChange={handleEvidenceChange}
                       className="hidden"
                     />

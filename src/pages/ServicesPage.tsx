@@ -56,7 +56,7 @@ export default function ServicesPage() {
 
     let query = supabase
       .from('listings')
-      .select('*, category:categories(*), provider:profiles(*), images:listing_images(*)')
+      .select('*, category:categories(*), images:listing_images(*)')
       .eq('status', 'published')
       .order('featured', { ascending: false })
       .order('rating', { ascending: false });
@@ -91,9 +91,37 @@ export default function ServicesPage() {
     if (error) {
       setFetchError('تعذر تحميل قائمة الخدمات حالياً، يرجى المحاولة مرة أخرى.');
       setListings([]);
-    } else {
-      setListings((data as Listing[]) || []);
+      setLoadingListings(false);
+      return;
     }
+
+    const rawListings = (data as Listing[]) || [];
+
+    // جلب البيانات العامة لمقدمي الخدمة من الواجهة الآمنة public_profiles
+    const providerIds = Array.from(
+      new Set(rawListings.map((item) => item.provider_id).filter(Boolean))
+    );
+
+    if (providerIds.length > 0) {
+      const { data: providersData } = await supabase
+        .from('public_profiles')
+        .select('*')
+        .in('id', providerIds);
+
+      const providerMap = new Map(
+        (providersData || []).map((p: Record<string, any>) => [p.id, p])
+      );
+
+      const enrichedListings = rawListings.map((item) => ({
+        ...item,
+        provider: providerMap.get(item.provider_id) || undefined,
+      }));
+
+      setListings(enrichedListings as Listing[]);
+    } else {
+      setListings(rawListings);
+    }
+
     setLoadingListings(false);
   }, [search, category, city, minPrice, maxPrice, minRating, categories]);
 

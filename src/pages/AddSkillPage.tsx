@@ -154,7 +154,7 @@ export default function AddSkillPage() {
     // التحقق من نوع الحساب وحالة الإيقاف وصلاحية الإدارة
     const { data: userProfile, error: profileError } = await supabase
       .from('profiles')
-      .select('account_type, is_admin, status, is_suspended')
+      .select('account_type, is_admin, status')
       .eq('id', profile.id)
       .single();
 
@@ -167,8 +167,7 @@ export default function AddSkillPage() {
     const isAdmin = userProfile?.is_admin === true;
     const isBlocked =
       !isAdmin &&
-      (userProfile?.is_suspended === true ||
-        userProfile?.status === 'suspended' ||
+      (userProfile?.status === 'suspended' ||
         userProfile?.status === 'banned');
 
     if (isBlocked) {

@@ -73,15 +73,44 @@ export default function OrdersPage() {
         .select(`
           *,
           listing:listings(*, category:categories(*)),
-          client:client_id(*),
-          provider:provider_id(*),
           dispute:disputes(*)
         `)
         .or(`client_id.eq.${profile.id},provider_id.eq.${profile.id}`)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      setOrders((data as unknown as Order[]) || []);
+
+      const rawOrders = (data as unknown as Order[]) || [];
+
+      // جلب البيانات العامة للعملاء ومقدمي الخدمة من public_profiles
+      const profileIds = Array.from(
+        new Set(
+          rawOrders
+            .flatMap((o) => [o.client_id, o.provider_id])
+            .filter((v): v is string => Boolean(v))
+        )
+      );
+
+      if (profileIds.length > 0) {
+        const { data: publicProfilesData } = await supabase
+          .from('public_profiles')
+          .select('*')
+          .in('id', profileIds);
+
+        const profilesMap = new Map(
+          (publicProfilesData || []).map((p: Record<string, any>) => [p.id, p])
+        );
+
+        const enrichedOrders = rawOrders.map((order) => ({
+          ...order,
+          client: (profilesMap.get(order.client_id) as Order['client']) || undefined,
+          provider: (profilesMap.get(order.provider_id) as Order['provider']) || undefined,
+        }));
+
+        setOrders(enrichedOrders);
+      } else {
+        setOrders(rawOrders);
+      }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'تعذر تحميل الطلبات';
       console.error('Error loading orders:', message);

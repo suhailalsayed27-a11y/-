@@ -5,13 +5,21 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Conversation, Message, Profile } from '@/types';
 
+type MessageWithSender = Message & {
+  sender?: {
+    id: string;
+    full_name?: string | null;
+    avatar_url?: string | null;
+  };
+};
+
 export default function MessagesPage() {
   const { profile, session, loading } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<MessageWithSender[]>([]);
   const [newMessage, setNewMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -32,11 +40,38 @@ export default function MessagesPage() {
     if (!profile) return [] as Conversation[];
     const { data } = await supabase
       .from('conversations')
-      .select('*, listing:listings(*), user1:profiles!conversations_user1_id_fkey(*), user2:profiles!conversations_user2_id_fkey(*)')
+      .select('*, listing:listings(*)')
       .or(`user1_id.eq.${profile.id},user2_id.eq.${profile.id}`)
       .order('updated_at', { ascending: false });
 
-    const convs = (data as Conversation[]) || [];
+    const rawConvs = (data as Conversation[]) || [];
+
+    // جلب البيانات العامة لأطراف المحادثات من public_profiles
+    const userIds = Array.from(
+      new Set(
+        rawConvs
+          .flatMap((c) => [c.user1_id, c.user2_id])
+          .filter((v): v is string => Boolean(v))
+      )
+    );
+
+    const profilesMap = new Map<string, Profile>();
+    if (userIds.length > 0) {
+      const { data: publicProfilesData } = await supabase
+        .from('public_profiles')
+        .select('*')
+        .in('id', userIds);
+
+      (publicProfilesData || []).forEach((p: Record<string, unknown>) => {
+        profilesMap.set(p.id as string, p as unknown as Profile);
+      });
+    }
+
+    const convs = rawConvs.map((conv) => ({
+      ...conv,
+      user1: profilesMap.get(conv.user1_id),
+      user2: profilesMap.get(conv.user2_id),
+    }));
 
     const withLast = await Promise.all(
       convs.map(async (conv) => {
@@ -147,7 +182,7 @@ export default function MessagesPage() {
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'messages' },
         (payload) => {
-          const newMsg = payload.new as Message;
+          const newMsg = payload.new as MessageWithSender;
 
           if (selectedId === newMsg.conversation_id) {
             setMessages((prev) => {
@@ -171,7 +206,7 @@ export default function MessagesPage() {
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'messages' },
         (payload) => {
-          const updatedMsg = payload.new as Message;
+          const updatedMsg = payload.new as MessageWithSender;
           if (selectedId === updatedMsg.conversation_id) {
             setMessages((prev) =>
               prev.map((m) => (m.id === updatedMsg.id ? { ...m, read_at: updatedMsg.read_at } : m))
@@ -190,10 +225,37 @@ export default function MessagesPage() {
     setLoadingMessages(true);
     const { data } = await supabase
       .from('messages')
-      .select('*, sender:profiles!messages_sender_id_fkey(id, full_name, avatar_url)')
+      .select('*')
       .eq('conversation_id', convId)
       .order('created_at', { ascending: true });
-    setMessages((data as Message[]) || []);
+
+    const rawMessages = (data as Message[]) || [];
+
+    // جلب بيانات مرسلي الرسائل من public_profiles
+    const senderIds = Array.from(
+      new Set(rawMessages.map((m) => m.sender_id).filter((v): v is string => Boolean(v)))
+    );
+
+    if (senderIds.length > 0) {
+      const { data: sendersData } = await supabase
+        .from('public_profiles')
+        .select('id, full_name, avatar_url')
+        .in('id', senderIds);
+
+      const sendersMap = new Map(
+        (sendersData || []).map((s: Record<string, unknown>) => [s.id as string, s])
+      );
+
+      const enrichedMessages: MessageWithSender[] = rawMessages.map((msg) => ({
+        ...msg,
+        sender: sendersMap.get(msg.sender_id) as MessageWithSender['sender'],
+      }));
+
+      setMessages(enrichedMessages);
+    } else {
+      setMessages(rawMessages);
+    }
+
     setLoadingMessages(false);
   }, []);
 
@@ -229,7 +291,7 @@ export default function MessagesPage() {
         sender_id: profile.id,
         body,
       })
-      .select('*, sender:profiles!messages_sender_id_fkey(id, full_name, avatar_url)')
+      .select('*')
       .single();
 
     if (error || !data) {
@@ -239,9 +301,18 @@ export default function MessagesPage() {
       return;
     }
 
+    const sentMsg: MessageWithSender = {
+      ...(data as Message),
+      sender: {
+        id: profile.id,
+        full_name: profile.full_name,
+        avatar_url: profile.avatar_url,
+      },
+    };
+
     setMessages((prev) => {
-      if (prev.find((m) => m.id === (data as Message).id)) return prev;
-      return [...prev, data as Message];
+      if (prev.find((m) => m.id === sentMsg.id)) return prev;
+      return [...prev, sentMsg];
     });
 
     await supabase
@@ -442,7 +513,7 @@ export default function MessagesPage() {
                     messages.map((msg) => {
                       const isMine = msg.sender_id === profile.id;
                       const senderName =
-                        (msg as Message & { sender?: { full_name?: string } }).sender?.full_name ||
+                        msg.sender?.full_name ||
                         (isMine ? profile.full_name : otherUser?.full_name) ||
                         'مستخدم';
 

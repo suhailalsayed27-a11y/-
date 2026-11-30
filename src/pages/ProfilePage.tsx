@@ -188,34 +188,99 @@ export default function ProfilePage() {
     const [listRes, orderRes] = await Promise.all([
       supabase
         .from('listings')
-        .select('*, category:categories(*), provider:profiles(*), images:listing_images(*)')
+        .select('*, category:categories(*), images:listing_images(*)')
         .eq('provider_id', profile.id)
         .order('created_at', { ascending: false }),
       supabase
         .from('orders')
-        .select('*, listing:listings(*, category:categories(*)), client:profiles!orders_client_id_fkey(*), provider:profiles!orders_provider_id_fkey(*)')
+        .select('*, listing:listings(*, category:categories(*))')
         .or(`client_id.eq.${profile.id},provider_id.eq.${profile.id}`)
         .order('created_at', { ascending: false }),
     ]);
 
-    setMyListings((listRes.data as UserListing[]) || []);
-    setMyOrders((orderRes.data as Order[]) || []);
+    const listingsWithProvider = ((listRes.data as UserListing[]) || []).map((item) => ({
+      ...item,
+      provider: profile,
+    }));
+    setMyListings(listingsWithProvider);
 
-    // جلب بيانات الوظائف للمنشآت أو طلبات التوظيف للأفراد
-    if ((profile.account_type as string) === 'business') {
+    const rawOrders = (orderRes.data as Order[]) || [];
+    const profileIds = new Set<string>();
+    rawOrders.forEach((o) => {
+      if (o.client_id) profileIds.add(o.client_id);
+      if (o.provider_id) profileIds.add(o.provider_id);
+    });
+
+    const isBiz = (profile.account_type as string) === 'business';
+    let rawJobs: any[] = [];
+    let rawApps: any[] = [];
+
+    if (isBiz) {
       const { data: jobsData } = await supabase
         .from('jobs')
-        .select('*, applications:job_applications(*, applicant:profiles!job_applications_applicant_id_fkey(id, full_name, city, district, phone, experience_years, is_verified, avatar_url, bio))')
+        .select('*, applications:job_applications(*)')
         .eq('business_id', profile.id)
         .order('created_at', { ascending: false });
-      setBusinessJobs(jobsData || []);
+      rawJobs = jobsData || [];
+      rawJobs.forEach((job) => {
+        (job.applications || []).forEach((app: any) => {
+          if (app.applicant_id) profileIds.add(app.applicant_id);
+        });
+      });
     } else {
       const { data: appsData } = await supabase
         .from('job_applications')
-        .select('*, job:jobs(id, title, job_type, city, business:profiles!jobs_business_id_fkey(business_name, full_name))')
+        .select('*, job:jobs(id, title, job_type, city, business_id)')
         .eq('applicant_id', profile.id)
         .order('created_at', { ascending: false });
-      setMyApplications(appsData || []);
+      rawApps = appsData || [];
+      rawApps.forEach((app) => {
+        if (app.job?.business_id) profileIds.add(app.job.business_id);
+      });
+    }
+
+    const profilesMap = new Map<string, any>();
+    profilesMap.set(profile.id, profile);
+
+    const externalIds = Array.from(profileIds).filter((id) => id !== profile.id);
+    if (externalIds.length > 0) {
+      const { data: pubProfiles } = await supabase
+        .from('public_profiles')
+        .select('*')
+        .in('id', externalIds);
+      (pubProfiles || []).forEach((p: any) => profilesMap.set(p.id, p));
+    }
+
+    setMyOrders(
+      rawOrders.map((o) => ({
+        ...o,
+        client: profilesMap.get(o.client_id) || null,
+        provider: profilesMap.get(o.provider_id) || null,
+      })) as Order[]
+    );
+
+    if (isBiz) {
+      setBusinessJobs(
+        rawJobs.map((job) => ({
+          ...job,
+          applications: (job.applications || []).map((app: any) => ({
+            ...app,
+            applicant: profilesMap.get(app.applicant_id) || null,
+          })),
+        }))
+      );
+    } else {
+      setMyApplications(
+        rawApps.map((app) => ({
+          ...app,
+          job: app.job
+            ? {
+                ...app.job,
+                business: profilesMap.get(app.job.business_id) || null,
+              }
+            : null,
+        }))
+      );
     }
 
     const { data: wData } = await supabase.from('wallets').select('id, balance').eq('user_id', profile.id).maybeSingle();
@@ -225,8 +290,8 @@ export default function ProfilePage() {
       setTransactions(tData || []);
     }
 
-    if ((listRes.data as UserListing[])?.length > 0) {
-      const listingIds = (listRes.data as UserListing[]).map((l) => l.id);
+    if (listingsWithProvider.length > 0) {
+      const listingIds = listingsWithProvider.map((l) => l.id);
       const revRes = await supabase
         .from('reviews')
         .select('*')

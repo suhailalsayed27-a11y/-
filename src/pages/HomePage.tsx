@@ -23,6 +23,7 @@ interface RecentJob {
   title: string;
   job_type: string;
   city: string;
+  business_id?: string;
   salary_min?: number | null;
   salary_max?: number | null;
   business?: {
@@ -70,28 +71,67 @@ export default function HomePage() {
       const [featRes, jobsRes, settingsRes, provRes, listRes, jobsCountRes] = await Promise.all([
         supabase
           .from('listings')
-          .select('*, category:categories(*), provider:profiles(*), images:listing_images(*)')
+          .select('*, category:categories(*), images:listing_images(*)')
           .eq('status', 'published')
           .eq('featured', true)
           .order('rating', { ascending: false })
           .limit(8),
         supabase
           .from('jobs')
-          .select('id, title, job_type, city, salary_min, salary_max, business:profiles!jobs_business_id_fkey(business_name, full_name, business_type)')
+          .select('id, title, job_type, city, salary_min, salary_max, business_id')
           .eq('status', 'published')
           .order('created_at', { ascending: false })
           .limit(4),
         supabase.from('homepage_settings').select('*').limit(1).maybeSingle(),
         supabase
-          .from('profiles')
+          .from('public_profiles')
           .select('id', { count: 'exact', head: true })
           .in('account_type', ['individual', 'provider']),
         supabase.from('listings').select('id', { count: 'exact', head: true }).eq('status', 'published'),
         supabase.from('jobs').select('id', { count: 'exact', head: true }).eq('status', 'published'),
       ]);
 
-      setFeatured((featRes.data as Listing[]) || []);
-      setRecentJobs((jobsRes.data as unknown as RecentJob[]) || []);
+      const rawFeatured = (featRes.data as Listing[]) || [];
+      const rawJobs = (jobsRes.data as RecentJob[]) || [];
+
+      // جلب البيانات العامة لمقدمي الخدمة والمنشآت دفعة واحدة من public_profiles
+      const profileIds = Array.from(
+        new Set(
+          [
+            ...rawFeatured.map((item) => item.provider_id),
+            ...rawJobs.map((job) => job.business_id),
+          ].filter((v): v is string => Boolean(v))
+        )
+      );
+
+      let profilesMap = new Map<string, Record<string, any>>();
+      if (profileIds.length > 0) {
+        const { data: publicProfilesData } = await supabase
+          .from('public_profiles')
+          .select('*')
+          .in('id', profileIds);
+
+        profilesMap = new Map(
+          (publicProfilesData || []).map((p: Record<string, any>) => [p.id, p])
+        );
+      }
+
+      setFeatured(
+        rawFeatured.map((item) => ({
+          ...item,
+          provider: profilesMap.get(item.provider_id) as Listing['provider'],
+        }))
+      );
+
+      setRecentJobs(
+        rawJobs.map((job) => ({
+          ...job,
+          business: job.business_id
+            ? (profilesMap.get(job.business_id) as RecentJob['business'])
+            : undefined,
+        }))
+      );
+
       if (settingsRes.data) setSettings(settingsRes.data as HomepageSettings);
       setStats({
         providers: provRes.count || 0,

@@ -359,7 +359,6 @@ function ListingsSection() {
     if (status === 'published') {
       const { error } = await supabase.rpc('admin_approve_service', { p_listing_id: id });
       if (error) {
-        // fallback مباشر في حال عدم توفر الدالة
         const { error: fallbackErr } = await supabase
           .from('listings')
           .update({ status: 'published', rejection_reason: null })
@@ -2509,11 +2508,22 @@ type DetailedDispute = Dispute & {
   opener?: Profile;
 };
 
+function extractDisputeEvidencePath(rawUrlOrPath: string): string {
+  const marker = '/dispute-evidence/';
+  const idx = rawUrlOrPath.indexOf(marker);
+  if (idx !== -1) {
+    return decodeURIComponent(rawUrlOrPath.slice(idx + marker.length).split('?')[0]);
+  }
+  return rawUrlOrPath;
+}
+
 function DisputesSection() {
   const [disputes, setDisputes] = useState<DetailedDispute[]>([]);
   const [orderLogs, setOrderLogs] = useState<Record<string, OrderLogItem[]>>({});
   const [loading, setLoading] = useState(true);
   const [selectedDispute, setSelectedDispute] = useState<DetailedDispute | null>(null);
+  const [signedEvidenceUrls, setSignedEvidenceUrls] = useState<string[]>([]);
+  const [loadingEvidence, setLoadingEvidence] = useState(false);
   const [resolveModal, setResolveModal] = useState<string | null>(null);
   const [resolution, setResolution] = useState('');
   const [outcome, setOutcome] = useState('');
@@ -2600,6 +2610,55 @@ function DisputesSection() {
   };
 
   useEffect(() => { loadDisputes(); }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadEvidenceUrls() {
+      if (!selectedDispute) {
+        setSignedEvidenceUrls([]);
+        return;
+      }
+
+      const rawList: string[] = [];
+      const disp = selectedDispute as DetailedDispute & {
+        evidence_url?: string | null;
+        evidence_urls?: string[] | null;
+      };
+
+      if (disp.evidence_url) rawList.push(disp.evidence_url);
+      if (Array.isArray(disp.evidence_urls)) {
+        disp.evidence_urls.forEach((u) => {
+          if (u && !rawList.includes(u)) rawList.push(u);
+        });
+      }
+
+      if (rawList.length === 0) {
+        setSignedEvidenceUrls([]);
+        return;
+      }
+
+      setLoadingEvidence(true);
+      const results = await Promise.all(
+        rawList.map(async (raw) => {
+          const path = extractDisputeEvidencePath(raw);
+          const { data, error } = await supabase.storage
+            .from('dispute-evidence')
+            .createSignedUrl(path, 3600);
+          return !error && data?.signedUrl ? data.signedUrl : null;
+        })
+      );
+
+      if (!isMounted) return;
+      setSignedEvidenceUrls(results.filter((u): u is string => Boolean(u)));
+      setLoadingEvidence(false);
+    }
+
+    loadEvidenceUrls();
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedDispute]);
 
   const handleResolve = async () => {
     if (!resolveModal || !resolution.trim() || !outcome) return;
@@ -2807,6 +2866,43 @@ function DisputesSection() {
                   )}
                 </div>
               </div>
+
+              {(loadingEvidence || signedEvidenceUrls.length > 0) && (
+                <div className="rounded-2xl bg-amber-50/70 border border-amber-200/80 p-4 space-y-2.5">
+                  <h4 className="text-sm font-black text-amber-900 flex items-center gap-2">
+                    <Eye size={16} className="text-amber-600" />
+                    الأدلة والصور المرفقة للنزاع ({signedEvidenceUrls.length})
+                  </h4>
+
+                  {loadingEvidence ? (
+                    <div className="flex items-center gap-2 text-xs text-slate-500 py-3">
+                      <Loader2 size={16} className="animate-spin text-primary-600" />
+                      جاري تحميل المرفقات المؤمّنة...
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {signedEvidenceUrls.map((url, idx) => (
+                        <a
+                          key={idx}
+                          href={url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block rounded-xl border border-slate-200 bg-white p-2 hover:ring-2 hover:ring-primary-400 transition-all"
+                        >
+                          <img
+                            src={url}
+                            alt={`دليل النزاع ${idx + 1}`}
+                            className="max-h-56 w-full rounded-lg object-contain"
+                          />
+                          <span className="mt-1.5 block text-center text-[11px] font-bold text-primary-600">
+                            اضغط لفتح الصورة بحجم كامل
+                          </span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="rounded-2xl bg-slate-50 border border-slate-100 p-4 space-y-2">
                 <h4 className="text-sm font-black text-slate-800 flex items-center gap-2">

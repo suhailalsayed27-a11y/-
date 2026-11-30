@@ -44,12 +44,12 @@ export default function ListingDetailPage() {
       const [listRes, revRes, imgRes, settingsRes] = await Promise.all([
         supabase
           .from('listings')
-          .select('*, category:categories(*), provider:profiles(*)')
+          .select('*, category:categories(*)')
           .eq('id', id)
           .maybeSingle(),
         supabase
           .from('reviews')
-          .select('*, client:profiles!reviews_client_id_fkey(full_name)')
+          .select('*')
           .eq('listing_id', id)
           .order('created_at', { ascending: false }),
         supabase.from('listing_images').select('*').eq('listing_id', id).order('sort_order'),
@@ -59,8 +59,47 @@ export default function ListingDetailPage() {
           .limit(1)
           .maybeSingle(),
       ]);
-      setListing(listRes.data as DetailedListing | null);
-      setReviews((revRes.data as DetailedReview[]) || []);
+
+      const rawListing = listRes.data as DetailedListing | null;
+      const rawReviews = (revRes.data as DetailedReview[]) || [];
+
+      // جمع معرفات مقدم الخدمة والعملاء أصحاب التقييمات لجلب بياناتهم من public_profiles
+      const profileIds = Array.from(
+        new Set(
+          [
+            rawListing?.provider_id,
+            ...rawReviews.map((r) => r.client_id),
+          ].filter((v): v is string => Boolean(v))
+        )
+      );
+
+      let profilesMap = new Map<string, Record<string, any>>();
+      if (profileIds.length > 0) {
+        const { data: publicProfilesData } = await supabase
+          .from('public_profiles')
+          .select('*')
+          .in('id', profileIds);
+
+        profilesMap = new Map(
+          (publicProfilesData || []).map((p: Record<string, any>) => [p.id, p])
+        );
+      }
+
+      if (rawListing) {
+        setListing({
+          ...rawListing,
+          provider: profilesMap.get(rawListing.provider_id) as DetailedListing['provider'],
+        });
+      } else {
+        setListing(null);
+      }
+
+      const enrichedReviews = rawReviews.map((rev) => ({
+        ...rev,
+        client: rev.client_id ? (profilesMap.get(rev.client_id) as { full_name?: string | null } | undefined) || null : null,
+      }));
+
+      setReviews(enrichedReviews);
       setImages((imgRes.data as ListingImage[]) || []);
       if (settingsRes.data) {
         setCommissionSettings(settingsRes.data as CommissionSettings);

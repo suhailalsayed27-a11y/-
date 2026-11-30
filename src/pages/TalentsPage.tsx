@@ -38,7 +38,7 @@ export default function TalentsPage() {
     setFetchError(null);
 
     const { data, error } = await supabase
-      .from('profiles')
+      .from('public_profiles')
       .select('id, full_name, city, district, bio, avatar_url, skills, desired_roles, experience_years, is_available_now, is_verified')
       .in('account_type', ['individual', 'provider'])
       .order('is_verified', { ascending: false });
