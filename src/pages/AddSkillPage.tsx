@@ -131,7 +131,7 @@ export default function AddSkillPage() {
     e.preventDefault();
     setError(null);
 
-    if (!profile) {
+    if (!session?.user && !profile) {
       setError('يجب تسجيل الدخول أولاً');
       return;
     }
@@ -152,23 +152,28 @@ export default function AddSkillPage() {
     setSubmitting(true);
 
     // التحقق من نوع الحساب وحالة الإيقاف وصلاحية الإدارة
+    const userId = session?.user?.id || profile?.id;
     const { data: userProfile, error: profileError } = await supabase
       .from('profiles')
-      .select('account_type, is_admin, status')
-      .eq('id', profile.id)
-      .single();
+      .select('id, account_type, is_admin, status, is_disabled')
+      .or(`id.eq.${userId},auth_user_id.eq.${userId}`)
+      .maybeSingle();
 
-    if (profileError) {
-      setError('حدث خطأ أثناء التحقق من صلاحيات الحساب.');
+    if (profileError || !userProfile) {
+      console.error('Profile check error:', profileError);
+      setError(
+        `حدث خطأ أثناء التحقق من صلاحيات الحساب: ${profileError?.message || 'لم يتم العثور على الملف الشخصي'}`
+      );
       setSubmitting(false);
       return;
     }
 
-    const isAdmin = userProfile?.is_admin === true;
+    const isAdmin = userProfile.is_admin === true;
     const isBlocked =
       !isAdmin &&
-      (userProfile?.status === 'suspended' ||
-        userProfile?.status === 'banned');
+      (userProfile.is_disabled === true ||
+        userProfile.status === 'suspended' ||
+        userProfile.status === 'banned');
 
     if (isBlocked) {
       setError('تم إيقاف حسابك من قِبل الإدارة، لا يمكنك نشر خدمات حالياً.');
@@ -176,13 +181,13 @@ export default function AddSkillPage() {
       return;
     }
 
-    if (!isAdmin && userProfile?.account_type === 'client') {
+    if (!isAdmin && userProfile.account_type === 'client') {
       setError('لا يمكنك نشر خدمة بحساب عميل');
       setSubmitting(false);
       return;
     }
 
-    if (!isAdmin && userProfile?.account_type === 'business') {
+    if (!isAdmin && userProfile.account_type === 'business') {
       setError('حسابات المنشآت مخصصة لنشر الوظائف وطلب الخدمات؛ يمكنك نشر فرص العمل من صفحة نشر وظيفة.');
       setSubmitting(false);
       return;
@@ -193,7 +198,7 @@ export default function AddSkillPage() {
     const { data: insertedListing, error: insertError } = await supabase
       .from('listings')
       .insert({
-        provider_id: profile.id,
+        provider_id: userProfile.id,
         category_id: categoryId,
         service_name: trimmedServiceName,
         description: description.trim() || null,
@@ -215,7 +220,7 @@ export default function AddSkillPage() {
     if (workImages.length > 0) {
       const uploadResults = await Promise.all(
         workImages.map(async ({ file }, i) => {
-          const filePath = `${profile.id}/${insertedListing.id}/${Date.now()}_${i}.jpg`;
+          const filePath = `${userProfile.id}/${insertedListing.id}/${Date.now()}_${i}.jpg`;
           const { error: uploadError } = await supabase.storage
             .from('listing-images')
             .upload(filePath, file, { contentType: 'image/jpeg', upsert: false });

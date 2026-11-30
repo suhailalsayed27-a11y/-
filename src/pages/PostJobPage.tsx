@@ -32,7 +32,7 @@ export default function PostJobPage() {
     e.preventDefault();
     setError(null);
 
-    if (!profile) {
+    if (!session?.user && !profile) {
       setError('يجب تسجيل الدخول أولاً');
       return;
     }
@@ -54,23 +54,28 @@ export default function PostJobPage() {
     setSaving(true);
 
     // التحقق من الصلاحيات وحالة الحساب مباشرة من قاعدة البيانات
+    const userId = session?.user?.id || profile?.id;
     const { data: userProfile, error: profileError } = await supabase
       .from('profiles')
-      .select('account_type, is_admin, status')
-      .eq('id', profile.id)
-      .single();
+      .select('id, account_type, is_admin, status, is_disabled')
+      .or(`id.eq.${userId},auth_user_id.eq.${userId}`)
+      .maybeSingle();
 
-    if (profileError) {
-      setError('حدث خطأ أثناء التحقق من صلاحيات الحساب.');
+    if (profileError || !userProfile) {
+      console.error('Profile check error:', profileError);
+      setError(
+        `حدث خطأ أثناء التحقق من صلاحيات الحساب: ${profileError?.message || 'لم يتم العثور على الملف الشخصي'}`
+      );
       setSaving(false);
       return;
     }
 
-    const dbIsAdmin = userProfile?.is_admin === true;
+    const dbIsAdmin = userProfile.is_admin === true;
     const isBlocked =
       !dbIsAdmin &&
-      (userProfile?.status === 'suspended' ||
-        userProfile?.status === 'banned');
+      (userProfile.is_disabled === true ||
+        userProfile.status === 'suspended' ||
+        userProfile.status === 'banned');
 
     if (isBlocked) {
       setError('تم إيقاف حسابك من قِبل الإدارة، لا يمكنك نشر فرص عمل حالياً.');
@@ -78,14 +83,14 @@ export default function PostJobPage() {
       return;
     }
 
-    if (!dbIsAdmin && userProfile?.account_type !== 'business') {
+    if (!dbIsAdmin && userProfile.account_type !== 'business') {
       setError('نشر الوظائف متاح لحسابات المنشآت وأصحاب العمل فقط.');
       setSaving(false);
       return;
     }
 
     const { error: insertError } = await supabase.from('jobs').insert({
-      business_id: profile.id,
+      business_id: userProfile.id,
       title: trimmedTitle,
       job_type: jobType,
       city,
