@@ -3,7 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   Clock, CheckCircle2, ShieldAlert, AlertTriangle, Loader2,
   ArrowRight, MessageSquare, Shield, Check, User,
-  Calendar, AlertCircle, XCircle, ImagePlus, X, FileText
+  Calendar, AlertCircle, XCircle, ImagePlus, X, FileText, CreditCard, Wallet
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -17,7 +17,6 @@ const PROGRESS_STEPS: { status: string; label: string }[] = [
   { status: 'completed', label: 'مكتمل والمبلغ مودع' },
 ];
 
-// استخراج المسار النسبي داخل الحاوية سواء حُفظ كمسار مباشر أو كرابط عام قديم
 function extractEvidencePath(rawUrlOrPath: string): string {
   const marker = '/dispute-evidence/';
   const idx = rawUrlOrPath.indexOf(marker);
@@ -63,7 +62,6 @@ export default function OrderDetailPage() {
 
       const rawOrder = orderData as unknown as Order;
 
-      // جلب البيانات العامة للعميل ومقدم الخدمة من public_profiles
       const profileIds = Array.from(
         new Set([rawOrder.client_id, rawOrder.provider_id].filter((v): v is string => Boolean(v)))
       );
@@ -117,7 +115,6 @@ export default function OrderDetailPage() {
     };
   }, [id, fetchOrderData]);
 
-  // توليد رابط مؤقت آمن (Signed URL) لعرض دليل النزاع من الحاوية الخاصة
   const activeDispute = order
     ? Array.isArray(order.dispute)
       ? order.dispute[0]
@@ -177,11 +174,24 @@ export default function OrderDetailPage() {
   const isProvider = profile.id === order.provider_id;
   const isAdmin = profile.is_admin === true;
 
+  const orderAny = order as unknown as {
+    payment_status?: string | null;
+    payment_reference?: string | null;
+    completion_note?: string | null;
+  };
+
+  const isPendingPayment = order.status === 'pending_payment' && orderAny.payment_status !== 'paid';
+  const isPaidAndReady = ['new', 'paid', 'waiting_for_provider'].includes(order.status) && !isPendingPayment;
+  const isInProgress = ['in_progress', 'accepted'].includes(order.status);
+  const isAwaitingConfirmation = ['awaiting_customer_confirmation', 'provider_completed'].includes(order.status);
+  const isCompleted = ['completed', 'protection_period', 'confirmation_expired', 'completed_by_customer', 'resolved'].includes(order.status);
+  const hasSubmittedPayment = Boolean(orderAny.payment_reference);
+
   const getNormalizedStatus = (status: string) => {
     if (['new', 'pending', 'idle', 'pending_payment', 'paid', 'waiting_for_provider'].includes(status)) return 'new';
     if (['accepted', 'in_progress'].includes(status)) return 'in_progress';
     if (['provider_completed', 'awaiting_customer_confirmation'].includes(status)) return 'awaiting_customer_confirmation';
-    if (['completed', 'completed_by_customer', 'resolved'].includes(status)) return 'completed';
+    if (['completed', 'protection_period', 'confirmation_expired', 'completed_by_customer', 'resolved'].includes(status)) return 'completed';
     return status;
   };
 
@@ -198,7 +208,7 @@ export default function OrderDetailPage() {
     return 'upcoming';
   };
 
-  // --- الإجراءات المربوطة بدوال قاعدة البيانات (RPC) ---
+  // --- دوال التنفيذ (RPC) ---
 
   const handleStartOrder = async () => {
     setActionLoading(true);
@@ -302,7 +312,6 @@ export default function OrderDetailPage() {
           throw new Error('فشل رفع الصورة: ' + uploadError.message);
         }
 
-        // حفظ المسار النسبي داخل الحاوية الخاصة بدلاً من الرابط العام
         evidencePath = filePath;
       }
 
@@ -373,7 +382,7 @@ export default function OrderDetailPage() {
   };
 
   const otherParty = isClient ? order.provider : order.client;
-  const completionNote = (order as unknown as { completion_note?: string | null }).completion_note;
+  const completionNote = orderAny.completion_note;
 
   return (
     <div className="pb-24 pt-6 max-w-4xl mx-auto px-4">
@@ -381,10 +390,38 @@ export default function OrderDetailPage() {
         <Link to="/orders" className="flex items-center gap-1.5 text-sm font-bold text-slate-500 hover:text-slate-800 transition-colors">
           <ArrowRight size={18} /> العودة لجميع الطلبات
         </Link>
-        <span className="text-xs font-mono font-bold text-slate-400 bg-slate-100 px-3 py-1.5 rounded-full">
-          طلب #{order.id.slice(0, 8)}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className={`text-xs font-bold px-3 py-1.5 rounded-full ${
+            isProvider ? 'bg-indigo-50 text-indigo-700' : 'bg-emerald-50 text-emerald-700'
+          }`}>
+            {isProvider ? 'أنت: مقدم الخدمة' : isClient ? 'أنت: العميل' : 'عرض الإدارة'}
+          </span>
+          <span className="text-xs font-mono font-bold text-slate-400 bg-slate-100 px-3 py-1.5 rounded-full">
+            طلب #{order.id.slice(0, 8)}
+          </span>
+        </div>
       </div>
+
+      {/* تنبيه حالة الدفع */}
+      {isPendingPayment && (
+        <div className="mb-6 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900 flex items-start gap-3 border border-amber-200">
+          <CreditCard size={20} className="shrink-0 mt-0.5 text-amber-600" />
+          <div>
+            <h4 className="font-black text-sm">
+              {hasSubmittedPayment
+                ? 'تم إرسال بيانات الدفع — بانتظار اعتماد الإدارة'
+                : 'الطلب بانتظار إتمام عملية الدفع'}
+            </h4>
+            <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+              {isClient
+                ? hasSubmittedPayment
+                  ? 'تم تسجيل مرجع الدفع الخاص بك وسيتم تفعيل الطلب تلقائياً فور مراجعته واعتماده.'
+                  : 'يرجى إتمام دفع قيمة الطلب حتى يتمكن مقدم الخدمة من قبول الطلب وبدء التنفيذ.'
+                : 'بانتظار إتمام العميل للدفع واعتماد المبلغ في الضمان قبل أن تتمكن من بدء التنفيذ.'}
+            </p>
+          </div>
+        </div>
+      )}
 
       {actionError && !showDisputeModal && !showDeliverModal && (
         <div className="mb-6 rounded-2xl bg-error-50 p-4 text-sm text-error-700 flex items-center justify-between border border-error-200">
@@ -422,7 +459,7 @@ export default function OrderDetailPage() {
 
           <div className="flex flex-col md:items-end justify-center bg-slate-50 md:bg-transparent p-4 md:p-0 rounded-2xl">
             <span className="text-xs text-slate-400 font-bold mb-1">
-              {isClient ? 'المبلغ الإجمالي المحجوز' : 'المبلغ المتفق عليه لك'}
+              {isClient ? 'المبلغ الإجمالي المحجوز' : 'صافي مستحقاتك من الطلب'}
             </span>
             <div className="text-2xl font-black text-primary-600">
               {formatYER(isClient ? order.customer_total : order.provider_net)}{' '}
@@ -431,7 +468,6 @@ export default function OrderDetailPage() {
           </div>
         </div>
 
-        {/* ملاحظات التسليم إن وجدت */}
         {completionNote && (
           <div className="mt-5 rounded-2xl bg-primary-50/70 border border-primary-100 p-4">
             <p className="text-xs font-black text-primary-800 flex items-center gap-1.5 mb-1">
@@ -444,7 +480,7 @@ export default function OrderDetailPage() {
         {/* Stepper Progress Bar */}
         {order.status !== 'cancelled' && order.status !== 'disputed' && order.status !== 'refunded' ? (
           <div className="pt-6">
-            <h3 className="text-xs font-bold text-slate-400 mb-4">مراحل تقدم الطلب (مزامنة تلقائية)</h3>
+            <h3 className="text-xs font-bold text-slate-400 mb-4">مراحل تقدم الطلب</h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {PROGRESS_STEPS.map((step, idx) => {
                 const state = getStepStatus(step.status);
@@ -521,77 +557,159 @@ export default function OrderDetailPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          {/* Action Card based on Role & State */}
-          <div className="card p-6 bg-gradient-to-br from-white to-slate-50/80">
-            <h2 className="text-base font-black text-slate-800 mb-4 flex items-center gap-2">
-              <Shield size={18} className="text-primary-600" /> الإجراءات المتاحة
-            </h2>
+          {/* ================================================================
+              1. لوحة أزرار وإجراءات مقدم الخدمة (تظهر لمقدم الخدمة فقط)
+             ================================================================ */}
+          {isProvider && (
+            <div className="card p-6 bg-gradient-to-br from-white to-indigo-50/30 border border-indigo-100">
+              <h2 className="text-base font-black text-slate-800 mb-4 flex items-center gap-2">
+                <Shield size={18} className="text-indigo-600" /> إجراءات مقدم الخدمة
+              </h2>
 
-            <div className="flex flex-wrap gap-3">
-              {/* زر مراسلة الطرف الآخر */}
-              {(isClient || isProvider) && (
-                <button
-                  onClick={handleContact}
-                  className="btn-ghost !bg-primary-50 !text-primary-700 hover:!bg-primary-100"
-                >
-                  <MessageSquare size={16} /> مراسلة {isClient ? 'مقدم الخدمة' : 'العميل'}
-                </button>
-              )}
-
-              {/* أزرار مقدم الخدمة */}
-              {(isProvider || isAdmin) &&
-                ['new', 'pending_payment', 'paid', 'waiting_for_provider'].includes(order.status) && (
-                  <>
-                    <button onClick={handleStartOrder} disabled={actionLoading} className="btn-primary flex-1 sm:flex-none">
-                      {actionLoading ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} قبول الطلب وبدء العمل
-                    </button>
-                    <button onClick={handleCancelOrder} disabled={actionLoading} className="btn-ghost !bg-error-50 !text-error-600 flex-1 sm:flex-none">
-                      رفض الطلب
-                    </button>
-                  </>
+              <div className="space-y-4">
+                {isPendingPayment && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs font-bold text-amber-800 flex items-center gap-2">
+                    <Clock size={16} className="shrink-0 text-amber-600" />
+                    <span>بانتظار إتمام العميل للدفع واعتماده حتى يظهر لك زر بدء العمل.</span>
+                  </div>
                 )}
 
-              {(isProvider || isAdmin) && ['in_progress', 'accepted'].includes(order.status) && (
-                <>
-                  <button
-                    onClick={() => {
-                      setActionError(null);
-                      setDeliverNote('');
-                      setShowDeliverModal(true);
-                    }}
-                    disabled={actionLoading}
-                    className="btn-primary !bg-success-600"
-                  >
-                    <CheckCircle2 size={16} /> تم تسليم العمل
-                  </button>
-                  {isProvider && (
-                    <button
-                      onClick={() => {
-                        setActionError(null);
-                        setDisputeReason('مشكلة أثناء تنفيذ الطلب');
-                        setShowDisputeModal(true);
-                      }}
-                      disabled={actionLoading}
-                      className="btn-ghost !bg-error-50 !text-error-600"
-                    >
-                      <ShieldAlert size={16} /> فتح نزاع
+                {isPaidAndReady && (
+                  <div className="rounded-xl bg-success-50 border border-success-200 p-3.5 text-xs font-bold text-success-800 flex items-center gap-2">
+                    <CheckCircle2 size={16} className="shrink-0 text-success-600" />
+                    <span>تم دفع المبلغ وحجزه في الضمان. يمكنك الآن قبول الطلب وبدء التنفيذ.</span>
+                  </div>
+                )}
+
+                {isAwaitingConfirmation && (
+                  <div className="rounded-xl bg-primary-50 border border-primary-200 p-3.5 text-xs font-bold text-primary-800 flex items-center gap-2">
+                    <Clock size={16} className="shrink-0 text-primary-600" />
+                    <span>تم تسليم العمل بنجاح. بانتظار ضغط العميل على "تأكيد الاستلام" لإيداع المبلغ في محفظتك.</span>
+                  </div>
+                )}
+
+                {isCompleted && (
+                  <div className="rounded-xl bg-success-50 border border-success-200 p-3.5 text-xs font-bold text-success-800 flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2">
+                      <CheckCircle2 size={16} className="shrink-0 text-success-600" />
+                      تم تأكيد الاستلام وإيداع مستحقاتك في المحفظة.
+                    </span>
+                    <Link to="/wallet" className="inline-flex items-center gap-1 underline text-success-900">
+                      <Wallet size={14} /> المحفظة
+                    </Link>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-3">
+                  {/* المرحلة 1 بعد الدفع: قبول وبدء العمل أو رفض */}
+                  {isPaidAndReady && (
+                    <>
+                      <button onClick={handleStartOrder} disabled={actionLoading} className="btn-primary flex-1 sm:flex-none">
+                        {actionLoading ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+                        قبول الطلب وبدء العمل
+                      </button>
+                      <button onClick={handleCancelOrder} disabled={actionLoading} className="btn-ghost !bg-error-50 !text-error-600 flex-1 sm:flex-none">
+                        رفض الطلب
+                      </button>
+                    </>
+                  )}
+
+                  {/* قبل الدفع: إتاحة رفض الطلب فقط */}
+                  {isPendingPayment && (
+                    <button onClick={handleCancelOrder} disabled={actionLoading} className="btn-ghost !bg-error-50 !text-error-600">
+                      رفض الطلب
                     </button>
                   )}
-                </>
-              )}
 
-              {/* أزرار العميل */}
-              {(isClient || isAdmin) &&
-                ['awaiting_customer_confirmation', 'provider_completed'].includes(order.status) && (
-                  <>
-                    <button
-                      onClick={() => setShowClientConfirmModal(true)}
-                      disabled={actionLoading}
-                      className="btn-primary !bg-success-600 w-full sm:w-auto"
-                    >
-                      <CheckCircle2 size={16} /> تأكيد إنجاز العمل
-                    </button>
-                    {isClient && (
+                  {/* المرحلة 2 أثناء التنفيذ: تسليم العمل أو فتح نزاع */}
+                  {isInProgress && (
+                    <>
+                      <button
+                        onClick={() => {
+                          setActionError(null);
+                          setDeliverNote('');
+                          setShowDeliverModal(true);
+                        }}
+                        disabled={actionLoading}
+                        className="btn-primary !bg-success-600 flex-1 sm:flex-none"
+                      >
+                        <CheckCircle2 size={16} /> إنجاز وتسليم العمل
+                      </button>
+                      <button
+                        onClick={() => {
+                          setActionError(null);
+                          setDisputeReason('مشكلة أثناء تنفيذ الطلب');
+                          setShowDisputeModal(true);
+                        }}
+                        disabled={actionLoading}
+                        className="btn-ghost !bg-error-50 !text-error-600"
+                      >
+                        <ShieldAlert size={16} /> فتح نزاع
+                      </button>
+                    </>
+                  )}
+
+                  {/* زر مراسلة العميل متاح دائماً */}
+                  <button
+                    onClick={handleContact}
+                    className="btn-ghost !bg-slate-100 !text-slate-700 hover:!bg-slate-200"
+                  >
+                    <MessageSquare size={16} /> مراسلة العميل
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================================================================
+              2. لوحة أزرار وإجراءات العميل (تظهر للعميل صاحب الطلب فقط)
+             ================================================================ */}
+          {isClient && (
+            <div className="card p-6 bg-gradient-to-br from-white to-emerald-50/30 border border-emerald-100">
+              <h2 className="text-base font-black text-slate-800 mb-4 flex items-center gap-2">
+                <Shield size={18} className="text-emerald-600" /> إجراءات العميل
+              </h2>
+
+              <div className="space-y-4">
+                {isPaidAndReady && (
+                  <div className="rounded-xl bg-primary-50 border border-primary-200 p-3.5 text-xs font-bold text-primary-800 flex items-center gap-2">
+                    <Clock size={16} className="shrink-0 text-primary-600" />
+                    <span>المبلغ محجوز بأمان في الضمان. بانتظار قبول مقدم الخدمة وبدء العمل.</span>
+                  </div>
+                )}
+
+                {isInProgress && (
+                  <div className="rounded-xl bg-primary-50 border border-primary-200 p-3.5 text-xs font-bold text-primary-800 flex items-center gap-2">
+                    <Loader2 size={16} className="shrink-0 animate-spin text-primary-600" />
+                    <span>مقدم الخدمة يعمل على طلبك حالياً. عند انتهائه سيصلك إشعار لتأكيد الاستلام.</span>
+                  </div>
+                )}
+
+                {isAwaitingConfirmation && (
+                  <div className="rounded-xl bg-success-50 border border-success-200 p-3.5 text-xs font-bold text-success-800 flex items-center gap-2">
+                    <CheckCircle2 size={16} className="shrink-0 text-success-600" />
+                    <span>قام مقدم الخدمة بتسليم العمل! يرجى مراجعته والضغط على "تأكيد استلام العمل" لتحويل المبلغ له.</span>
+                  </div>
+                )}
+
+                {isCompleted && (
+                  <div className="rounded-xl bg-success-50 border border-success-200 p-3.5 text-xs font-bold text-success-800 flex items-center gap-2">
+                    <CheckCircle2 size={16} className="shrink-0 text-success-600" />
+                    <span>تم تأكيد استلام الخدمة واكتمال الطلب بنجاح.</span>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-3">
+                  {/* المرحلة 3 بعد التسليم: تأكيد الاستلام أو فتح نزاع */}
+                  {isAwaitingConfirmation && (
+                    <>
+                      <button
+                        onClick={() => setShowClientConfirmModal(true)}
+                        disabled={actionLoading}
+                        className="btn-primary !bg-success-600 w-full sm:w-auto"
+                      >
+                        <CheckCircle2 size={16} /> تأكيد استلام العمل
+                      </button>
                       <button
                         onClick={() => {
                           setActionError(null);
@@ -601,33 +719,77 @@ export default function OrderDetailPage() {
                         disabled={actionLoading}
                         className="btn-ghost !bg-error-50 !text-error-600"
                       >
-                        <ShieldAlert size={16} /> فتح نزاع
+                        <ShieldAlert size={16} /> لم أستلم / فتح نزاع
                       </button>
-                    )}
-                  </>
-                )}
+                    </>
+                  )}
 
-              {isClient && ['in_progress', 'accepted'].includes(order.status) && (
-                <button
-                  onClick={() => {
-                    setActionError(null);
-                    setDisputeReason('تأخر أو مشكلة في تنفيذ الخدمة');
-                    setShowDisputeModal(true);
-                  }}
-                  disabled={actionLoading}
-                  className="btn-ghost !bg-error-50 !text-error-600"
-                >
-                  <ShieldAlert size={16} /> فتح نزاع
-                </button>
-              )}
+                  {/* أثناء التنفيذ: إمكانية فتح نزاع عند وجود مشكلة */}
+                  {isInProgress && (
+                    <button
+                      onClick={() => {
+                        setActionError(null);
+                        setDisputeReason('تأخر أو مشكلة في تنفيذ الخدمة');
+                        setShowDisputeModal(true);
+                      }}
+                      disabled={actionLoading}
+                      className="btn-ghost !bg-error-50 !text-error-600"
+                    >
+                      <ShieldAlert size={16} /> فتح نزاع
+                    </button>
+                  )}
 
-              {(isClient || isAdmin) && ['new', 'pending_payment', 'paid'].includes(order.status) && (
-                <button onClick={handleCancelOrder} disabled={actionLoading} className="btn-ghost !bg-error-50 !text-error-600">
-                  إلغاء الطلب
-                </button>
-              )}
+                  {/* قبل بدء العمل: إمكانية إلغاء الطلب */}
+                  {(isPendingPayment || isPaidAndReady) && (
+                    <button onClick={handleCancelOrder} disabled={actionLoading} className="btn-ghost !bg-error-50 !text-error-600">
+                      {isPaidAndReady ? 'إلغاء الطلب واسترداد المبلغ' : 'إلغاء الطلب'}
+                    </button>
+                  )}
+
+                  {/* زر مراسلة مقدم الخدمة متاح دائماً */}
+                  <button
+                    onClick={handleContact}
+                    className="btn-ghost !bg-slate-100 !text-slate-700 hover:!bg-slate-200"
+                  >
+                    <MessageSquare size={16} /> مراسلة مقدم الخدمة
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
+          )}
+
+          {/* ================================================================
+              3. لوحة تحكم الإدارة (تظهر للأدمن فقط إذا لم يكن طرفاً في الطلب)
+             ================================================================ */}
+          {isAdmin && !isClient && !isProvider && (
+            <div className="card p-6 bg-slate-50 border border-slate-200">
+              <h2 className="text-base font-black text-slate-800 mb-4 flex items-center gap-2">
+                <Shield size={18} className="text-primary-600" /> إجراءات الإدارة
+              </h2>
+              <div className="flex flex-wrap gap-3">
+                {isPaidAndReady && (
+                  <button onClick={handleStartOrder} disabled={actionLoading} className="btn-primary">
+                    بدء التنفيذ (إدارة)
+                  </button>
+                )}
+                {isInProgress && (
+                  <button onClick={() => setShowDeliverModal(true)} disabled={actionLoading} className="btn-primary !bg-success-600">
+                    تسليم العمل (إدارة)
+                  </button>
+                )}
+                {isAwaitingConfirmation && (
+                  <button onClick={handleConfirmCompletion} disabled={actionLoading} className="btn-primary !bg-success-600">
+                    اعتماد التسليم وإيداع المبلغ (إدارة)
+                  </button>
+                )}
+                {(isPendingPayment || isPaidAndReady) && (
+                  <button onClick={handleCancelOrder} disabled={actionLoading} className="btn-ghost !bg-error-50 !text-error-600">
+                    إلغاء الطلب
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Timeline Logs */}
           <div className="card p-6">
@@ -680,15 +842,15 @@ export default function OrderDetailPage() {
         </div>
       </div>
 
-      {/* 1. Modal: Client Confirmation (Yes/No) */}
+      {/* 1. Modal: Client Confirmation */}
       {showClientConfirmModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => !actionLoading && setShowClientConfirmModal(false)}>
           <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl animate-scale-up text-center" onClick={(e) => e.stopPropagation()}>
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary-50 mb-4">
               <CheckCircle2 size={32} className="text-primary-600" />
             </div>
-            <h3 className="text-xl font-black text-slate-800 mb-2">تأكيد إنجاز العمل</h3>
-            <p className="text-base font-bold text-slate-700 mb-8">هل تم تسليمك الخدمة التي طلبتها؟</p>
+            <h3 className="text-xl font-black text-slate-800 mb-2">تأكيد استلام العمل</h3>
+            <p className="text-base font-bold text-slate-700 mb-8">هل تم تسليمك الخدمة التي طلبتها؟ بتأكيدك سيتم تحويل المبلغ لمقدم الخدمة.</p>
 
             <div className="flex flex-col gap-3">
               <button
@@ -722,8 +884,8 @@ export default function OrderDetailPage() {
       {showDeliverModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => !actionLoading && setShowDeliverModal(false)}>
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl animate-scale-up" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-lg font-black text-slate-800 mb-2">تأكيد تسليم العمل</h3>
-            <p className="text-xs text-slate-500 mb-4">بمجرد التأكيد، سيصل إشعار للعميل لمراجعة العمل والموافقة لتحويل رصيدك.</p>
+            <h3 className="text-lg font-black text-slate-800 mb-2">إنجاز وتسليم العمل</h3>
+            <p className="text-xs text-slate-500 mb-4">بمجرد التأكيد، سيصل إشعار للعميل لمراجعة العمل وتأكيد الاستلام لتحويل رصيدك.</p>
 
             <div className="mb-4">
               <label className="block text-xs font-bold text-slate-700 mb-1.5">ملاحظات أو رابط التسليم (اختياري)</label>
@@ -784,7 +946,6 @@ export default function OrderDetailPage() {
                 />
               </div>
 
-              {/* إرفاق صورة للنزاع */}
               <div>
                 <label className="text-xs font-bold text-slate-700 mb-1 block">
                   إرفاق صورة توضيحية / دليل (اختياري - بحد أقصى 5MB)
