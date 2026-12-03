@@ -1,3 +1,5 @@
+// @ts-nocheck
+/// <reference types="https://esm.sh/@supabase/functions-js/src/edge-runtime.d.ts" />
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 
 const corsHeaders = {
@@ -7,8 +9,13 @@ const corsHeaders = {
 };
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const supabase = createClient(supabaseUrl, serviceRoleKey);
+
+// عميل عام خاضع لسياسات RLS للمسارات العامة
+const publicSupabase = createClient(supabaseUrl, anonKey);
+// عميل إداري يُستخدم حصراً بعد التحقق من هوية الأدمن
+const adminSupabase = createClient(supabaseUrl, serviceRoleKey);
 
 interface RouteHandler {
   pattern: RegExp;
@@ -26,10 +33,33 @@ function errorResponse(message: string, status = 400): Response {
   return jsonResponse({ error: message }, status);
 }
 
+// التحقق الصارم من هوية وصلاحية الأدمن
+async function requireAdmin(req: Request): Promise<boolean> {
+  const authHeader = req.headers.get("Authorization");
+  if (!authHeader || !authHeader.startsWith("Bearer ")) return false;
+
+  const userClient = createClient(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: authHeader } },
+  });
+
+  const { data: { user }, error: userError } = await userClient.auth.getUser();
+  if (userError || !user) return false;
+
+  const { data: profile, error: profileError } = await adminSupabase
+    .from("profiles")
+    .select("is_admin, is_disabled")
+    .or(`auth_user_id.eq.${user.id},id.eq.${user.id}`)
+    .limit(1)
+    .maybeSingle();
+
+  if (profileError || !profile) return false;
+  return profile.is_admin === true && profile.is_disabled !== true;
+}
+
 // ============ Route Handlers ============
 
-async function getCategories(): Promise<Response> {
-  const { data, error } = await supabase
+async function getCategories(_req: Request, _match: RegExpMatchArray): Promise<Response> {
+  const { data, error } = await publicSupabase
     .from("categories")
     .select("id, name, icon_name, sort_order")
     .order("sort_order");
@@ -37,8 +67,8 @@ async function getCategories(): Promise<Response> {
   return jsonResponse({ data });
 }
 
-async function getServices(): Promise<Response> {
-  const { data, error } = await supabase
+async function getServices(_req: Request, _match: RegExpMatchArray): Promise<Response> {
+  const { data, error } = await publicSupabase
     .from("services_catalog")
     .select("id, category_id, name, sort_order")
     .order("sort_order");
@@ -46,8 +76,8 @@ async function getServices(): Promise<Response> {
   return jsonResponse({ data });
 }
 
-async function getListings(): Promise<Response> {
-  const { data, error } = await supabase
+async function getListings(_req: Request, _match: RegExpMatchArray): Promise<Response> {
+  const { data, error } = await publicSupabase
     .from("listings")
     .select(`
       id, service_name, description, price, experience, city,
@@ -62,9 +92,9 @@ async function getListings(): Promise<Response> {
   return jsonResponse({ data });
 }
 
-async function getListingById(match: RegExpMatchArray): Promise<Response> {
+async function getListingById(_req: Request, match: RegExpMatchArray): Promise<Response> {
   const id = match[1];
-  const { data, error } = await supabase
+  const { data, error } = await publicSupabase
     .from("listings")
     .select(`
       id, service_name, description, price, experience, city,
@@ -79,18 +109,19 @@ async function getListingById(match: RegExpMatchArray): Promise<Response> {
   if (error) return errorResponse("حدث خطأ، حاول مرة أخرى.", 500);
   if (!data) return errorResponse("الخدمة غير موجودة", 404);
 
-  const { data: reviews } = await supabase
+  const { data: reviews, error: reviewsError } = await publicSupabase
     .from("reviews")
     .select("id, client_name, rating, comment, created_at")
     .eq("listing_id", id)
     .order("created_at", { ascending: false });
+  if (reviewsError) return errorResponse("حدث خطأ، حاول مرة أخرى.", 500);
 
   return jsonResponse({ data: { ...data, reviews: reviews || [] } });
 }
 
-async function getListingReviews(match: RegExpMatchArray): Promise<Response> {
+async function getListingReviews(_req: Request, match: RegExpMatchArray): Promise<Response> {
   const id = match[1];
-  const { data, error } = await supabase
+  const { data, error } = await publicSupabase
     .from("reviews")
     .select("id, client_name, rating, comment, created_at")
     .eq("listing_id", id)
@@ -99,8 +130,8 @@ async function getListingReviews(match: RegExpMatchArray): Promise<Response> {
   return jsonResponse({ data });
 }
 
-async function getCities(): Promise<Response> {
-  const { data, error } = await supabase
+async function getCities(_req: Request, _match: RegExpMatchArray): Promise<Response> {
+  const { data, error } = await publicSupabase
     .from("cities")
     .select("id, name, sort_order")
     .order("sort_order");
@@ -108,8 +139,8 @@ async function getCities(): Promise<Response> {
   return jsonResponse({ data });
 }
 
-async function getCommissionSettings(): Promise<Response> {
-  const { data, error } = await supabase
+async function getCommissionSettings(_req: Request, _match: RegExpMatchArray): Promise<Response> {
+  const { data, error } = await publicSupabase
     .from("commission_settings")
     .select("customer_fee_percentage, provider_fee_percentage, minimum_customer_fee, minimum_provider_fee, currency, confirmation_window_hours")
     .eq("id", 1)
@@ -118,7 +149,7 @@ async function getCommissionSettings(): Promise<Response> {
   return jsonResponse({ data });
 }
 
-async function calculateFees(req: Request): Promise<Response> {
+async function calculateFees(req: Request, _match: RegExpMatchArray): Promise<Response> {
   let body: { price?: number };
   try {
     body = await req.json();
@@ -128,17 +159,26 @@ async function calculateFees(req: Request): Promise<Response> {
   const price = Number(body.price);
   if (!price || price <= 0) return errorResponse("السعر غير صحيح", 400);
 
-  const { data, error } = await supabase.rpc("calculate_fees", { p_price: price });
+  const { data, error } = await publicSupabase.rpc("calculate_fees", { p_price: price });
   if (error) return errorResponse("حدث خطأ في حساب الرسوم", 500);
   return jsonResponse({ data });
 }
 
-async function getStats(): Promise<Response> {
+async function getStats(req: Request, _match: RegExpMatchArray): Promise<Response> {
+  const isAdmin = await requireAdmin(req);
+  if (!isAdmin) {
+    return errorResponse("غير مصرح: هذه البيانات مخصصة للإدارة فقط", 403);
+  }
+
   const [listingsRes, providersRes, ordersRes] = await Promise.all([
-    supabase.from("listings").select("id, price, status").eq("status", "published"),
-    supabase.from("profiles").select("id").neq("account_type", "client"),
-    supabase.from("orders").select("id, status, service_price, mahra_revenue"),
+    adminSupabase.from("listings").select("id, price, status").eq("status", "published"),
+    adminSupabase.from("profiles").select("id").neq("account_type", "client"),
+    adminSupabase.from("orders").select("id, status, service_price, mahra_revenue"),
   ]);
+
+  if (listingsRes.error || providersRes.error || ordersRes.error) {
+    return errorResponse("تعذر تحميل الإحصائيات، حاول مرة أخرى.", 500);
+  }
 
   const listings = listingsRes.data || [];
   const orders = ordersRes.data || [];
@@ -147,8 +187,8 @@ async function getStats(): Promise<Response> {
   const totalProviders = providersRes.data?.length || 0;
   const totalOrders = orders.length;
   const completedOrders = orders.filter((o: { status: string }) => o.status === "completed").length;
-  const totalValue = listings.reduce((s: number, l: { price: number }) => s + Number(l.price), 0);
-  const mahraRevenue = orders.reduce((s: number, o: { mahra_revenue: number }) => s + Number(o.mahra_revenue), 0);
+  const totalValue = listings.reduce((s: number, l: { price: number }) => s + Number(l.price || 0), 0);
+  const mahraRevenue = orders.reduce((s: number, o: { mahra_revenue: number }) => s + Number(o.mahra_revenue || 0), 0);
 
   return jsonResponse({
     data: {
@@ -185,10 +225,7 @@ Deno.serve(async (req: Request) => {
 
   try {
     const url = new URL(req.url);
-    const path = url.pathname;
-
-    // Remove the /functions/v1/api prefix if present
-    const cleanPath = path.replace(/^\/functions\/v1\/api/, "/api");
+    const cleanPath = url.pathname.replace(/^\/functions\/v1\/api/, "/api");
 
     for (const route of routes) {
       const match = cleanPath.match(route.pattern);

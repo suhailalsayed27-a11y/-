@@ -2,16 +2,15 @@
 # Security fixes + Admin full control
 
 1. Security: Revoke EXECUTE from anon on all SECURITY DEFINER functions
-   - handle_new_user: should only run via trigger, not callable directly
-   - is_admin: should be authenticated only
-   - promote_to_admin: should be authenticated only
-   - All notify_* and trigger functions: already revoked, double-checking
+  - handle_new_user: should only run via trigger, not callable directly
+  - is_admin: should be authenticated only
+  - All notify_* and trigger functions: already revoked, double-checking
 
 2. New admin functions for full control:
-   - admin_update_order_status(p_order_id uuid, p_status text, p_reason text) — admin can force any status
-   - admin_cancel_order(p_order_id uuid, p_reason text) — admin cancels with reason
-   - admin_delete_listing(p_listing_id uuid) — admin can delete any listing
-   - admin_toggle_user_disabled(p_user_id uuid) — admin can disable/enable users
+- admin_update_order_status(p_order_id uuid, p_status text, p_reason text) — admin can force any status
+  - admin_cancel_order(p_order_id uuid, p_reason text) — admin cancels with reason
+  - admin_delete_listing(p_listing_id uuid) — admin can delete any listing
+  - admin_toggle_user_disabled(p_user_id uuid) — admin can disable/enable users
 */
 
 -- Revoke anon EXECUTE on security functions
@@ -20,9 +19,6 @@ GRANT EXECUTE ON FUNCTION public.handle_new_user() TO authenticated;
 
 REVOKE EXECUTE ON FUNCTION public.is_admin() FROM anon;
 GRANT EXECUTE ON FUNCTION public.is_admin() TO authenticated;
-
-REVOKE EXECUTE ON FUNCTION public.promote_to_admin(text) FROM anon;
-GRANT EXECUTE ON FUNCTION public.promote_to_admin(text) TO authenticated;
 
 -- ============ ADMIN: Force order status ============
 CREATE OR REPLACE FUNCTION public.admin_update_order_status(

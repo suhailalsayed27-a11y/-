@@ -43,9 +43,6 @@ The platform connects skill providers with clients in Yemen (Sana'a and Aden).
 - **handle_new_user()** — Trigger function that auto-creates a profile when a
   new auth user signs up, pulling full_name and account_type from user metadata.
 
-- **promote_to_admin(code)** — SECURITY DEFINER function that promotes the
-  current user to admin if they provide the correct access code.
-
 - **RLS enabled on all tables.** Policies:
   - categories/cities/services_catalog: public read, admin-only write
   - listings: public read (published only, admin sees all), authenticated
@@ -58,8 +55,7 @@ The platform connects skill providers with clients in Yemen (Sana'a and Aden).
   - listing_images: public read, authenticated insert/update/delete (listing owner or admin)
 
 ## Important Notes
-1. The admin access code is "mahrah-admin-2024". Users sign up normally,
-   then use the admin promotion page with this code to gain admin access.
+1. Admin privileges are granted exclusively via database administration (profiles.is_admin).
 2. Demo profiles are seeded without auth_user_id so they exist without
    real auth accounts. This populates the platform with sample data.
 3. The handle_new_user trigger ensures every new signup gets a profile
@@ -244,27 +240,6 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
-
--- Promote current user to admin with access code
-CREATE OR REPLACE FUNCTION public.promote_to_admin(p_admin_code text)
-RETURNS void
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-BEGIN
-  IF p_admin_code = 'mahrah-admin-2024' THEN
-    UPDATE public.profiles
-    SET is_admin = true, account_type = 'both'
-    WHERE auth_user_id = auth.uid();
-    IF NOT FOUND THEN
-      RAISE EXCEPTION 'لم يتم العثور على الملف الشخصي';
-    END IF;
-  ELSE
-    RAISE EXCEPTION 'رمز الأدمن غير صحيح';
-  END IF;
-END;
-$$;
 
 -- ============ RLS POLICIES ============
 

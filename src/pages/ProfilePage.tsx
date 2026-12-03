@@ -165,12 +165,6 @@ export default function ProfilePage() {
   const [uploadingId, setUploadingId] = useState(false);
   const [idMessage, setIdMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // Admin promote state
-  const [showAdminPromote, setShowAdminPromote] = useState(false);
-  const [adminCode, setAdminCode] = useState('');
-  const [adminError, setAdminError] = useState<string | null>(null);
-  const [adminLoading, setAdminLoading] = useState(false);
-
   useEffect(() => {
     if (!loading && !session) {
       navigate('/auth/signin', { state: { from: '/profile' } });
@@ -624,21 +618,6 @@ export default function ProfilePage() {
     } finally {
       setSavingProfile(false);
     }
-  };
-
-  const handleAdminPromote = async () => {
-    setAdminLoading(true);
-    setAdminError(null);
-    const { error } = await supabase.rpc('promote_to_admin', { p_admin_code: adminCode });
-    if (error) {
-      setAdminError(error.message === 'رمز الأدمن غير صحيح' ? 'رمز الأدمن غير صحيح' : error.message);
-    } else {
-      await refreshProfile();
-      setShowAdminPromote(false);
-      setAdminCode('');
-      navigate('/admin');
-    }
-    setAdminLoading(false);
   };
 
   if (loading) {
@@ -1513,47 +1492,6 @@ export default function ProfilePage() {
                     </span>
                   ) : 'حفظ التغييرات'}
                 </button>
-
-                {/* Admin promotion */}
-                <div className="pt-4 border-t border-slate-100">
-                  {!profile.is_admin && !showAdminPromote && (
-                    <button
-                      type="button"
-                      onClick={() => setShowAdminPromote(true)}
-                      className="btn-ghost !text-slate-400 w-full"
-                    >
-                      <Shield size={18} />
-                      ترقية إلى حساب أدمن
-                    </button>
-                  )}
-                  {showAdminPromote && (
-                    <div className="rounded-xl bg-slate-50 p-4 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-bold text-slate-700">ترقية إلى أدمن</h3>
-                        <button type="button" onClick={() => { setShowAdminPromote(false); setAdminError(null); }} className="text-slate-400">
-                          <X size={18} />
-                        </button>
-                      </div>
-                      <input
-                        type="text"
-                        value={adminCode}
-                        onChange={(e) => setAdminCode(e.target.value)}
-                        placeholder="أدخل رمز الأدمن"
-                        className="input-field"
-                        dir="ltr"
-                      />
-                      {adminError && (
-                        <div className="flex items-center gap-2 text-sm text-error-600">
-                          <AlertCircle size={16} />
-                          {adminError}
-                        </div>
-                      )}
-                      <button type="button" onClick={handleAdminPromote} disabled={adminLoading || !adminCode} className="btn-primary w-full !text-sm">
-                        {adminLoading ? 'جاري...' : 'ترقية'}
-                      </button>
-                    </div>
-                  )}
-                </div>
 
                 <button
                   type="button"
