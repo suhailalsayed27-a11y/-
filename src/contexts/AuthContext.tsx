@@ -43,7 +43,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+
   const loadingUserIdRef = useRef<string | null>(null);
+  const loadedUserIdRef = useRef<string | null>(null);
+  const pushSubscribedForRef = useRef<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -63,13 +66,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (mounted) setLoading(false);
       });
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, newSession) => {
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, newSession) => {
       if (!mounted) return;
       setSession(newSession);
+
       if (newSession) {
-        loadProfile(newSession.user);
+        // تجنب إعادة الجلب المزدوج إذا تم تحميل نفس المستخدم للتو
+        if (event === 'INITIAL_SESSION' && loadedUserIdRef.current === newSession.user.id) {
+          return;
+        }
+        loadProfile(newSession.user, event === 'USER_UPDATED');
       } else {
         loadingUserIdRef.current = null;
+        loadedUserIdRef.current = null;
+        pushSubscribedForRef.current = null;
         setProfile(null);
         setLoading(false);
       }
@@ -81,8 +91,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // اشتراك لحظي (Realtime) لتحديث بيانات الملف الشخصي (مثل التوثيق أو التعديل) فوراً دون تحديث الصفحة
+  useEffect(() => {
+    const profileId = profile?.id;
+    if (!profileId) return;
+
+    const channel = supabase
+      .channel(`realtime-profile-${profileId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'profiles',
+          filter: `id=eq.${profileId}`,
+        },
+        async (payload) => {
+          const updated = payload.new as ExtendedProfile;
+          if (isAccountBlocked(updated)) {
+            await supabase.auth.signOut();
+            setSession(null);
+            setProfile(null);
+            return;
+          }
+          setProfile(updated);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [profile?.id]);
+
   async function loadProfile(user: User, force = false) {
-    if (!force && loadingUserIdRef.current === user.id) return;
+    if (!force && (loadingUserIdRef.current === user.id || loadedUserIdRef.current === user.id)) {
+      setLoading(false);
+      return;
+    }
     loadingUserIdRef.current = user.id;
 
     try {
@@ -105,7 +151,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (data) {
         const typedProfile = data as ExtendedProfile;
 
-        // منع الحسابات المعطلة أو الموقوفة من قبل الإدارة
         if (isAccountBlocked(typedProfile)) {
           await supabase.auth.signOut();
           setSession(null);
@@ -140,12 +185,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         clearPendingSignupStorage();
+        loadedUserIdRef.current = user.id;
         setProfile(activeProfile);
-        subscribeToPushNotifications(activeProfile.id).catch(console.error);
+
+        // الاشتراك في إشعارات الدفع مرة واحدة فقط لكل جلسة
+        if (pushSubscribedForRef.current !== activeProfile.id) {
+          pushSubscribedForRef.current = activeProfile.id;
+          subscribeToPushNotifications(activeProfile.id).catch(console.error);
+        }
         return;
       }
 
-      // إنشاء أو مزامنة الملف الشخصي بأمان دون تضارب مع تريجر handle_new_user
       const rawType = validPendingType || user.user_metadata?.account_type || 'individual';
       const resolvedAccountType = rawType === 'business' ? 'business' : 'individual';
       const resolvedName =
@@ -181,8 +231,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       clearPendingSignupStorage();
       const finalProfile = (created as Profile) || null;
+      loadedUserIdRef.current = user.id;
       setProfile(finalProfile);
-      if (finalProfile) {
+
+      if (finalProfile && pushSubscribedForRef.current !== finalProfile.id) {
+        pushSubscribedForRef.current = finalProfile.id;
         subscribeToPushNotifications(finalProfile.id).catch(console.error);
       }
     } catch (err) {
@@ -236,6 +289,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await supabase.auth.signOut();
     } finally {
       loadingUserIdRef.current = null;
+      loadedUserIdRef.current = null;
+      pushSubscribedForRef.current = null;
       setSession(null);
       setProfile(null);
     }

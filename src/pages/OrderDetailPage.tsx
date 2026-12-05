@@ -210,6 +210,18 @@ export default function OrderDetailPage() {
 
   // --- دوال التنفيذ (RPC) ---
 
+  const handlePayFromWallet = async () => {
+    setActionLoading(true);
+    setActionError(null);
+    const { error } = await supabase.rpc('pay_order_from_wallet', { p_order_id: order.id });
+    setActionLoading(false);
+    if (error) {
+      setActionError(error.message);
+      return;
+    }
+    fetchOrderData();
+  };
+
   const handleStartOrder = async () => {
     setActionLoading(true);
     setActionError(null);
@@ -409,15 +421,13 @@ export default function OrderDetailPage() {
           <div>
             <h4 className="font-black text-sm">
               {hasSubmittedPayment
-                ? 'تم إرسال بيانات الدفع — بانتظار اعتماد الإدارة'
+                ? 'تم إرسال بيانات الدفع — بانتظار التفعيل'
                 : 'الطلب بانتظار إتمام عملية الدفع'}
             </h4>
             <p className="text-xs text-amber-800 mt-1 leading-relaxed">
               {isClient
-                ? hasSubmittedPayment
-                  ? 'تم تسجيل مرجع الدفع الخاص بك وسيتم تفعيل الطلب تلقائياً فور مراجعته واعتماده.'
-                  : 'يرجى إتمام دفع قيمة الطلب حتى يتمكن مقدم الخدمة من قبول الطلب وبدء التنفيذ.'
-                : 'بانتظار إتمام العميل للدفع واعتماد المبلغ في الضمان قبل أن تتمكن من بدء التنفيذ.'}
+                ? 'اضغط على "دفع الآن من المحفظة" بالأسفل لتحويل المبلغ إلى ضمان المنصة وتفعيل الطلب عند مقدم الخدمة فوراً.'
+                : 'بانتظار إتمام العميل للدفع وحجز المبلغ في الضمان قبل أن تتمكن من بدء التنفيذ.'}
             </p>
           </div>
         </div>
@@ -558,7 +568,7 @@ export default function OrderDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           {/* ================================================================
-              1. لوحة أزرار وإجراءات مقدم الخدمة (تظهر لمقدم الخدمة فقط)
+1. لوحة أزرار وإجراءات مقدم الخدمة (تظهر لمقدم الخدمة فقط)
              ================================================================ */}
           {isProvider && (
             <div className="card p-6 bg-gradient-to-br from-white to-indigo-50/30 border border-indigo-100">
@@ -570,14 +580,14 @@ export default function OrderDetailPage() {
                 {isPendingPayment && (
                   <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs font-bold text-amber-800 flex items-center gap-2">
                     <Clock size={16} className="shrink-0 text-amber-600" />
-                    <span>بانتظار إتمام العميل للدفع واعتماده حتى يظهر لك زر بدء العمل.</span>
+                    <span>بانتظار إتمام العميل للدفع حتى يظهر لك زر تأكيد استلام العمل وبدء التنفيذ.</span>
                   </div>
                 )}
 
                 {isPaidAndReady && (
                   <div className="rounded-xl bg-success-50 border border-success-200 p-3.5 text-xs font-bold text-success-800 flex items-center gap-2">
                     <CheckCircle2 size={16} className="shrink-0 text-success-600" />
-                    <span>تم دفع المبلغ وحجزه في الضمان. يمكنك الآن قبول الطلب وبدء التنفيذ.</span>
+                    <span>تم تحويل المبلغ إلى محفظة المنصة وحجزه في الضمان. اضغط على «تأكيد استلام العمل وبدء التنفيذ» للبدء.</span>
                   </div>
                 )}
 
@@ -601,12 +611,12 @@ export default function OrderDetailPage() {
                 )}
 
                 <div className="flex flex-wrap gap-3">
-                  {/* المرحلة 1 بعد الدفع: قبول وبدء العمل أو رفض */}
+                  {/* المرحلة 1 بعد الدفع: تأكيد استلام العمل وبدء التنفيذ أو رفض */}
                   {isPaidAndReady && (
                     <>
                       <button onClick={handleStartOrder} disabled={actionLoading} className="btn-primary flex-1 sm:flex-none">
                         {actionLoading ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
-                        قبول الطلب وبدء العمل
+                        تأكيد استلام العمل وبدء التنفيذ
                       </button>
                       <button onClick={handleCancelOrder} disabled={actionLoading} className="btn-ghost !bg-error-50 !text-error-600 flex-1 sm:flex-none">
                         رفض الطلب
@@ -662,7 +672,7 @@ export default function OrderDetailPage() {
           )}
 
           {/* ================================================================
-              2. لوحة أزرار وإجراءات العميل (تظهر للعميل صاحب الطلب فقط)
+2. لوحة أزرار وإجراءات العميل (تظهر للعميل صاحب الطلب فقط)
              ================================================================ */}
           {isClient && (
             <div className="card p-6 bg-gradient-to-br from-white to-emerald-50/30 border border-emerald-100">
@@ -674,7 +684,7 @@ export default function OrderDetailPage() {
                 {isPaidAndReady && (
                   <div className="rounded-xl bg-primary-50 border border-primary-200 p-3.5 text-xs font-bold text-primary-800 flex items-center gap-2">
                     <Clock size={16} className="shrink-0 text-primary-600" />
-                    <span>المبلغ محجوز بأمان في الضمان. بانتظار قبول مقدم الخدمة وبدء العمل.</span>
+                    <span>المبلغ محجوز بأمان في الضمان. بانتظار تأكيد مقدم الخدمة لاستلام العمل وبدء التنفيذ.</span>
                   </div>
                 )}
 
@@ -739,6 +749,18 @@ export default function OrderDetailPage() {
                     </button>
                   )}
 
+                  {/* الدفع المباشر من المحفظة لأي طلب معلق */}
+                  {isPendingPayment && (
+                    <button
+                      onClick={handlePayFromWallet}
+                      disabled={actionLoading}
+                      className="btn-primary !bg-success-600"
+                    >
+                      {actionLoading ? <Loader2 size={16} className="animate-spin" /> : <Wallet size={16} />}
+                      دفع الآن من المحفظة
+                    </button>
+                  )}
+
                   {/* قبل بدء العمل: إمكانية إلغاء الطلب */}
                   {(isPendingPayment || isPaidAndReady) && (
                     <button onClick={handleCancelOrder} disabled={actionLoading} className="btn-ghost !bg-error-50 !text-error-600">
@@ -759,7 +781,7 @@ export default function OrderDetailPage() {
           )}
 
           {/* ================================================================
-              3. لوحة تحكم الإدارة (تظهر للأدمن فقط إذا لم يكن طرفاً في الطلب)
+3. لوحة تحكم الإدارة (تظهر للأدمن فقط إذا لم يكن طرفاً في الطلب)
              ================================================================ */}
           {isAdmin && !isClient && !isProvider && (
             <div className="card p-6 bg-slate-50 border border-slate-200">

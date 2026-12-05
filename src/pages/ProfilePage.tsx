@@ -277,11 +277,51 @@ export default function ProfilePage() {
       );
     }
 
-    const { data: wData } = await supabase.from('wallets').select('id, balance').eq('user_id', profile.id).maybeSingle();
-    if (wData) {
-      setWalletBalance(Number(wData.balance));
-      const { data: tData } = await supabase.from('wallet_transactions').select('*').eq('wallet_id', wData.id).order('created_at', { ascending: false });
+    // جلب الرصيد والمعاملات من wallet_accounts و wallets بكل المعرفات المحتملة
+    const candidateIds = Array.from(
+      new Set([session?.user?.id, profile.id].filter((v): v is string => Boolean(v)))
+    );
+
+    const [{ data: accData }, { data: wData }] = await Promise.all([
+      candidateIds.length > 0
+        ? supabase
+            .from('wallet_accounts')
+            .select('id, available_balance, pending_balance')
+            .in('profile_id', candidateIds)
+            .limit(1)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      candidateIds.length > 0
+        ? supabase
+            .from('wallets')
+            .select('id, balance')
+            .in('user_id', candidateIds)
+            .limit(1)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+
+    if (accData) {
+      setWalletBalance(Number(accData.available_balance || 0));
+    } else if (wData) {
+      setWalletBalance(Number(wData.balance || 0));
+    } else {
+      setWalletBalance(0);
+    }
+
+    const txFilters: string[] = [];
+    if (accData?.id) txFilters.push(`wallet_account_id.eq.${accData.id}`);
+    if (wData?.id) txFilters.push(`wallet_id.eq.${wData.id}`);
+
+    if (txFilters.length > 0) {
+      const { data: tData } = await supabase
+        .from('wallet_transactions')
+        .select('*')
+        .or(txFilters.join(','))
+        .order('created_at', { ascending: false });
       setTransactions(tData || []);
+    } else {
+      setTransactions([]);
     }
 
     if (listingsWithProvider.length > 0) {
@@ -293,7 +333,7 @@ export default function ProfilePage() {
         .order('created_at', { ascending: false });
       setMyReviews((revRes.data as Review[]) || []);
     }
-  }, [profile]);
+  }, [profile, session?.user?.id]);
 
   useEffect(() => {
     if (!profile) return;
@@ -652,7 +692,13 @@ export default function ProfilePage() {
       ];
 
   const getTxTypeLabel = (type: string) => {
-    const types: Record<string, string> = { deposit: 'إيداع', withdrawal: 'سحب', payment: 'دفع لخدمة', refund: 'استرداد', commission: 'عمولة منصة' };
+    const types: Record<string, string> = {
+      deposit: 'إيداع رصيد',
+      withdrawal: 'حجز / سحب من المحفظة',
+      payment: 'دفع لخدمة',
+      refund: 'استرداد مبلغ',
+      commission: 'عمولة منصة',
+    };
     return types[type] || type;
   };
 
@@ -1103,6 +1149,7 @@ export default function ProfilePage() {
                 <div className="divide-y divide-slate-100">
                   {transactions.map(tx => {
                     const isPositive = ['deposit', 'refund'].includes(tx.type);
+                    const isDone = ['completed', 'complete'].includes(tx.status);
                     return (
                       <div key={tx.id} className="p-4 flex items-center justify-between hover:bg-slate-50 transition-colors">
                         <div className="flex items-center gap-3">
@@ -1110,7 +1157,7 @@ export default function ProfilePage() {
                             <ArrowRightLeft size={18} />
                           </div>
                           <div>
-                            <p className="font-bold text-slate-800">{getTxTypeLabel(tx.type)}</p>
+                            <p className="font-bold text-slate-800">{tx.description || getTxTypeLabel(tx.type)}</p>
                             <p className="text-xs text-slate-500">{new Date(tx.created_at).toLocaleDateString('ar-EG', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
                           </div>
                         </div>
@@ -1118,8 +1165,8 @@ export default function ProfilePage() {
                           <p className={`font-black ${isPositive ? 'text-emerald-600' : 'text-slate-800'}`} dir="ltr">
                             {isPositive ? '+' : '-'}{Number(tx.amount).toLocaleString('ar-EG')} ر.ي
                           </p>
-                          <p className={`text-xs mt-0.5 ${tx.status === 'completed' ? 'text-emerald-600' : tx.status === 'pending' ? 'text-accent-600' : 'text-rose-600'}`}>
-                            {tx.status === 'completed' ? 'مكتمل' : tx.status === 'pending' ? 'بانتظار التأكيد' : 'مرفوض'}
+                          <p className={`text-xs mt-0.5 ${isDone ? 'text-emerald-600' : tx.status === 'pending' ? 'text-accent-600' : 'text-rose-600'}`}>
+                            {isDone ? 'مكتمل' : tx.status === 'pending' ? 'بانتظار التأكيد' : 'مرفوض'}
                           </p>
                         </div>
                       </div>

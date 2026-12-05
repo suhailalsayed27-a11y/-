@@ -63,7 +63,6 @@ export default function ListingDetailPage() {
       const rawListing = listRes.data as DetailedListing | null;
       const rawReviews = (revRes.data as DetailedReview[]) || [];
 
-      // جمع معرفات مقدم الخدمة والعملاء أصحاب التقييمات لجلب بياناتهم من public_profiles
       const profileIds = Array.from(
         new Set(
           [
@@ -495,6 +494,7 @@ export default function ListingDetailPage() {
       {/* Order modal */}
       {showOrderModal && listing && !isOwner && isPubliclyVisible && (() => {
         const fees = calculateFees(Number(listing.price), commissionSettings);
+        const hasEnoughBalance = walletBalance !== null && walletBalance >= fees.customer_total;
 
         return (
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40" onClick={() => orderStatus.type !== 'loading' && setShowOrderModal(false)}>
@@ -504,7 +504,7 @@ export default function ListingDetailPage() {
                   <div className="flex h-16 w-16 items-center justify-center rounded-full bg-success-100 mb-4">
                     <CheckCircle size={36} className="text-success-600" />
                   </div>
-                  <h3 className="text-lg font-black text-slate-800 mb-1">تم إرسال طلبك بنجاح!</h3>
+                  <h3 className="text-lg font-black text-slate-800 mb-1">تم دفع وحجز المبلغ بنجاح!</h3>
                   <p className="text-sm text-slate-500">جاري تحويلك لصفحة متابعة الطلب...</p>
                 </div>
               ) : (
@@ -542,19 +542,25 @@ export default function ListingDetailPage() {
                     </div>
 
                     {/* Wallet & Payment Info */}
-                    <div className="rounded-2xl border border-primary-100 bg-primary-50/70 p-4">
+                    <div className={`rounded-2xl border p-4 ${hasEnoughBalance || walletBalance === null ? 'border-primary-100 bg-primary-50/70' : 'border-error-200 bg-error-50/70'}`}>
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <WalletIcon size={18} className="text-primary-600" />
+                          <WalletIcon size={18} className={hasEnoughBalance || walletBalance === null ? 'text-primary-600' : 'text-error-600'} />
                           <span className="text-sm font-bold text-slate-700">رصيد محفظتك المتاح</span>
                         </div>
-                        <span className="text-sm font-black text-primary-700">
+                        <span className={`text-sm font-black ${hasEnoughBalance || walletBalance === null ? 'text-primary-700' : 'text-error-600'}`}>
                           {walletBalance !== null ? formatYER(walletBalance) : '...'} ريال
                         </span>
                       </div>
-                      <p className="mt-2 text-xs text-slate-500 leading-relaxed">
-                        سيتم تسجيل الطلب وإشعار مقدم الخدمة لقبوله والبدء في التنفيذ.
-                      </p>
+                      {walletBalance !== null && !hasEnoughBalance ? (
+                        <p className="mt-2 text-xs text-error-700 font-bold leading-relaxed">
+                          رصيدك الحالي غير كافٍ لإتمام الطلب. <Link to="/wallet" className="underline">اشحن محفظتك أولاً</Link>
+                        </p>
+                      ) : (
+                        <p className="mt-2 text-xs text-slate-500 leading-relaxed">
+                          سيتم خصم المبلغ وحجزه في ضمان المنصة، وسيظهر لمقدم الخدمة خيار تأكيد استلام العمل وبدء التنفيذ فوراً.
+                        </p>
+                      )}
                     </div>
 
                     {orderStatus.type === 'error' && (
@@ -571,18 +577,18 @@ export default function ListingDetailPage() {
                       </button>
                       <button
                         onClick={handleOrder}
-                        disabled={orderStatus.type === 'loading' || !session}
-                        className="btn-primary flex-1"
+                        disabled={orderStatus.type === 'loading' || !session || walletBalance === null || !hasEnoughBalance}
+                        className="btn-primary flex-1 disabled:opacity-50"
                       >
                         {orderStatus.type === 'loading' ? (
                           <span className="flex items-center gap-2">
                             <Loader2 size={18} className="animate-spin" />
-                            جاري الإرسال...
+                            جاري الدفع...
                           </span>
                         ) : (
                           <span className="flex items-center gap-2">
                             <ShoppingCart size={18} />
-                            تأكيد الطلب
+                            دفع وتأكيد الطلب
                           </span>
                         )}
                       </button>
