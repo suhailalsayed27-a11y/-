@@ -29,9 +29,6 @@ export default function Logo({ className = '', showText = true, size = 'md' }: L
           <span className={`${s.sub} text-slate-500 font-bold mt-1 hidden sm:block truncate`}>
             شفتات المطاعم والكافيهات • صنعاء
           </span>
-          <span className="text-[10px] text-primary-600 font-bold mt-0.5 sm:hidden">
-            صنعاء
-          </span>
         </div>
       )}
     </div>
