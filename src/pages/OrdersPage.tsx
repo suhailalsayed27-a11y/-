@@ -17,9 +17,9 @@ const STATUS_CONFIG: Record<OrderStatus, { label: string; color: string; bg: str
   awaiting_customer_confirmation: { label: 'بانتظار التأكيد', color: 'text-orange-700', bg: 'bg-orange-100', icon: Timer },
   pending_payment: { label: 'بانتظار الدفع', color: 'text-blue-700', bg: 'bg-blue-100', icon: Clock },
   paid: { label: 'تم الدفع', color: 'text-success-700', bg: 'bg-success-100', icon: CheckCircle },
-  waiting_for_provider: { label: 'بانتظار مقدم الخدمة', color: 'text-blue-700', bg: 'bg-blue-100', icon: Clock },
+  waiting_for_provider: { label: 'بانتظار الكادر', color: 'text-blue-700', bg: 'bg-blue-100', icon: Clock },
   accepted: { label: 'تم القبول', color: 'text-accent-700', bg: 'bg-accent-100', icon: CheckCircle },
-  completed_by_customer: { label: 'أكد العميل الاستلام', color: 'text-success-700', bg: 'bg-success-100', icon: CheckCircle },
+  completed_by_customer: { label: 'أكدت المنشأة الاستلام', color: 'text-success-700', bg: 'bg-success-100', icon: CheckCircle },
   protection_period: { label: 'فترة حماية', color: 'text-orange-700', bg: 'bg-orange-100', icon: Timer },
   resolved: { label: 'تم حل النزاع', color: 'text-success-700', bg: 'bg-success-100', icon: CheckCircle },
   refunded: { label: 'تم الاسترداد', color: 'text-slate-700', bg: 'bg-slate-200', icon: XCircle },
@@ -30,9 +30,9 @@ const STATUS_CONFIG: Record<OrderStatus, { label: string; color: string; bg: str
 };
 
 const DISPUTE_REASONS = [
-  'عدم التزام الطرف الآخر بالاتفاق',
-  'تأخر كبير في تسليم الخدمة',
-  'جودة العمل لا تطابق الوصف المطلوب',
+  'عدم التزام الطرف الآخر بمواعيد وتفاصيل الشفت أو الخدمة',
+  'تأخر كبير في الحضور أو التنفيذ',
+  'مستوى الأداء لا يطابق الاتفاق المطلوب',
   'عدم استجابة الطرف الآخر للرسائل',
   'سبب آخر',
 ];
@@ -82,7 +82,7 @@ export default function OrdersPage() {
 
       const rawOrders = (data as unknown as Order[]) || [];
 
-      // جلب البيانات العامة للعملاء ومقدمي الخدمة من public_profiles
+      // جلب البيانات العامة للمنشآت والكوادر من public_profiles
       const profileIds = Array.from(
         new Set(
           rawOrders
@@ -324,8 +324,8 @@ export default function OrdersPage() {
   return (
     <div className="pb-24 md:pb-12 min-h-screen relative">
       <div className="mx-auto max-w-4xl px-4 py-6">
-        <h1 className="text-2xl font-black text-slate-800 mb-1">الطلبات</h1>
-        <p className="text-slate-500 mb-6">إدارة طلبات الخدمات الخاصة بك كمقدم خدمة أو عميل</p>
+        <h1 className="text-2xl font-black text-slate-800 mb-1">الطلبات والحجوزات</h1>
+        <p className="text-slate-500 mb-6">إدارة طلبات حجز الكوادر وخدمات الضيافة في صنعاء</p>
 
         {actionError && !showDisputeModal && !showCompleteModal && (
           <div className="mb-4 rounded-xl bg-error-50 px-4 py-3 text-sm text-error-700 flex items-center justify-between">
@@ -386,7 +386,7 @@ export default function OrdersPage() {
             <h3 className="text-lg font-bold text-slate-700 mb-1">لا توجد طلبات</h3>
             <p className="text-sm text-slate-400 mb-4">ليس لديك طلبات في هذه الحالة حالياً</p>
             <Link to="/services" className="btn-primary">
-              تصفح الخدمات
+              تصفح الكوادر والخدمات
             </Link>
           </div>
         ) : (
@@ -398,6 +398,9 @@ export default function OrdersPage() {
               const isClient = profile?.id === order.client_id;
               const isAdmin = profile?.is_admin === true;
               const otherParty = isProvider ? order.client : order.provider;
+              const otherPartyDisplayName =
+                (otherParty as unknown as { business_name?: string | null })?.business_name ||
+                otherParty?.full_name;
               const canDispute = [
                 'in_progress',
                 'accepted',
@@ -417,7 +420,7 @@ export default function OrdersPage() {
                       {otherParty?.avatar_url ? (
                         <img
                           src={otherParty.avatar_url}
-                          alt={otherParty.full_name}
+                          alt={otherPartyDisplayName || 'طرف الطلب'}
                           className="h-12 w-12 rounded-xl object-cover shrink-0 border border-slate-100"
                           onError={(e) => {
                             e.currentTarget.style.display = 'none';
@@ -430,7 +433,7 @@ export default function OrdersPage() {
                           otherParty?.avatar_url ? 'hidden' : ''
                         }`}
                       >
-                        {otherParty?.full_name?.charAt(0) || '?'}
+                        {otherPartyDisplayName?.charAt(0) || '?'}
                       </div>
                       <div className="flex-1 min-w-0">
                         <Link
@@ -438,11 +441,11 @@ export default function OrdersPage() {
                           onClick={(e) => e.stopPropagation()}
                           className="font-bold text-slate-800 hover:text-primary-600 transition-colors block truncate"
                         >
-                          {order.listing?.service_name || 'خدمة مهارة'}
+                          {order.listing?.service_name || 'خدمة / شفت مِهرة'}
                         </Link>
                         <p className="text-sm text-slate-500 truncate">
-                          {isProvider ? 'من العميل' : 'مقدم الخدمة'}:{' '}
-                          <span className="font-bold text-slate-600">{otherParty?.full_name}</span>
+                          {isProvider ? 'الجهة الطالبة' : 'الكادر / مقدم الخدمة'}:{' '}
+                          <span className="font-bold text-slate-600">{otherPartyDisplayName}</span>
                         </p>
                         <div className="flex items-center gap-2 mt-2 flex-wrap">
                           <span className={`badge ${config.bg} ${config.color}`}>
@@ -468,11 +471,11 @@ export default function OrdersPage() {
                   {isProvider && order.status !== 'cancelled' && (
                     <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 border border-slate-100 p-3 text-center">
                       <div>
-                        <p className="text-[10px] text-slate-400">قيمة الخدمة</p>
+                        <p className="text-[10px] text-slate-400">قيمة الخدمة / الشفت</p>
                         <p className="text-sm font-bold text-slate-700">{formatYER(order.service_price)}</p>
                       </div>
                       <div>
-                        <p className="text-[10px] text-slate-400">رسوم مَهَرَة</p>
+                        <p className="text-[10px] text-slate-400">رسوم مِهرة</p>
                         <p className="text-sm font-bold text-error-600">{formatYER(order.provider_fee)}</p>
                       </div>
                       <div>
@@ -485,11 +488,11 @@ export default function OrdersPage() {
                   {isClient && order.status !== 'cancelled' && (
                     <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 border border-slate-100 p-3 text-center">
                       <div>
-                        <p className="text-[10px] text-slate-400">قيمة الخدمة</p>
+                        <p className="text-[10px] text-slate-400">قيمة الخدمة / الشفت</p>
                         <p className="text-sm font-bold text-slate-700">{formatYER(order.service_price)}</p>
                       </div>
                       <div>
-                        <p className="text-[10px] text-slate-400">رسوم مَهَرَة</p>
+                        <p className="text-[10px] text-slate-400">رسوم مِهرة</p>
                         <p className="text-sm font-bold text-accent-600">+ {formatYER(order.customer_fee)}</p>
                       </div>
                       <div>
@@ -549,7 +552,7 @@ export default function OrdersPage() {
                             disabled={actionLoading}
                             className="btn-primary !bg-success-600 !px-4 !py-1.5 !text-xs shadow-sm"
                           >
-                            <CheckCircle size={14} /> تسليم العمل
+                            <CheckCircle size={14} /> تسليم / إنهاء الشفت
                           </button>
                         )}
 
@@ -675,7 +678,7 @@ export default function OrdersPage() {
                 <textarea
                   value={disputeDetails}
                   onChange={(e) => setDisputeDetails(e.target.value)}
-                  placeholder="اشرح تفاصيل المشكلة بوضوح لمساعدة الإدارة في اتخاذ القرار العادل..."
+                  placeholder="اشرح تفاصيل المشكلة بوضوح لمساعدة إدارة مِهرة في اتخاذ القرار العادل..."
                   rows={3}
                   className="input-field resize-none"
                 />
@@ -751,8 +754,8 @@ export default function OrdersPage() {
                 <CheckCircle size={20} className="text-success-600" />
               </div>
               <div>
-                <h3 className="text-lg font-black text-slate-800">تسليم العمل</h3>
-                <p className="text-xs text-slate-500">سيبدأ عداد 24 ساعة لتأكيد العميل</p>
+                <h3 className="text-lg font-black text-slate-800">تسليم / إنهاء الشفت</h3>
+                <p className="text-xs text-slate-500">سيبدأ عداد 24 ساعة لتأكيد المنشأة أو العميل</p>
               </div>
             </div>
 
@@ -764,14 +767,14 @@ export default function OrdersPage() {
                 <textarea
                   value={completeNote}
                   onChange={(e) => setCompleteNote(e.target.value)}
-                  placeholder="أضف تفاصيل أو رابط التسليم للعميل..."
+                  placeholder="أضف تفاصيل إتمام الشفت أو الخدمة..."
                   rows={3}
                   className="input-field resize-none"
                 />
               </div>
 
               <div className="rounded-xl bg-orange-50 p-3 text-xs text-orange-700">
-                إذا لم يؤكد العميل خلال 24 ساعة، سيتم تحرير الرصيد لمحفظتك تلقائياً.
+                إذا لم يؤكد الطرف الطالب خلال 24 ساعة، سيتم تحرير الرصيد لمحفظتك تلقائياً.
               </div>
 
               {actionError && (

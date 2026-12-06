@@ -1,14 +1,47 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Camera, X, CheckCircle, Loader2, Clock } from 'lucide-react';
+import { Camera, X, CheckCircle, Loader2, Clock, MapPin } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStaticData } from '@/hooks/useStaticData';
-import { getCategoryColor } from '@/types';
+import {
+  getCategoryColor,
+  DEFAULT_CITY,
+  SANAA_DISTRICTS,
+  SHIFT_OPTIONS,
+} from '@/types';
 
 interface WorkImage {
   previewUrl: string;
   file: File;
+}
+
+const ALL_SANAA_DISTRICTS = Array.from(
+  new Set([
+    ...SANAA_DISTRICTS,
+    'شارع تعز',
+    'الستين الجنوبي',
+    'الستين الشمالي',
+    'الحصبة',
+    'بيت بوس',
+    'دار سلم',
+    'مذبح',
+    'شملان',
+    'التلفزيون',
+    'الجراف',
+    'باب اليمن',
+  ])
+);
+
+function getCategoryEmoji(name: string): string {
+  if (name === 'باريستا ومشروبات' || name === 'المطاعم والضيافة') return '☕';
+  if (name === 'المطبخ والطهي') return '👨‍🍳';
+  if (name === 'الضيافة وخدمة الصالة') return '🍽️';
+  if (name === 'الكاشير والاستقبال') return '🧾';
+  if (name === 'التقنية والرقمية') return '💻';
+  if (name === 'الأعمال والإدارة') return '💼';
+  if (name === 'الحرف اليدوية' || name === 'Handicrafts') return '🔧';
+  return '✨';
 }
 
 // ضغط وتصغير الصورة تلقائياً في المتصفح قبل الرفع لتسريع التحميل وتوفير الحجم
@@ -68,11 +101,13 @@ async function compressImage(file: File, maxDimension = 1200, quality = 0.78): P
 export default function AddSkillPage() {
   const navigate = useNavigate();
   const { profile, session, loading: authLoading } = useAuth();
-  const { categories, cities, services } = useStaticData();
+  const { categories, services } = useStaticData();
 
   const [serviceName, setServiceName] = useState('');
   const [categoryId, setCategoryId] = useState('');
-  const [city, setCity] = useState('');
+  const [city, setCity] = useState(DEFAULT_CITY);
+  const [district, setDistrict] = useState('');
+  const [preferredShift, setPreferredShift] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
   const [experience, setExperience] = useState('');
@@ -88,6 +123,15 @@ export default function AddSkillPage() {
       navigate('/auth/signin', { state: { from: '/add-skill' } });
     }
   }, [authLoading, session, navigate]);
+
+  useEffect(() => {
+    if (profile?.district && !district) {
+      const saved = profile.district.trim();
+      if (ALL_SANAA_DISTRICTS.includes(saved)) {
+        setDistrict(saved);
+      }
+    }
+  }, [profile?.district, district]);
 
   const availableServices = services.filter((s) => s.category_id === categoryId);
 
@@ -139,13 +183,13 @@ export default function AddSkillPage() {
     const trimmedServiceName = serviceName.trim();
     const numericPrice = Number(price);
 
-    if (!trimmedServiceName || !categoryId || !city || !price) {
+    if (!trimmedServiceName || !categoryId || !price) {
       setError('يرجى ملء جميع الحقول المطلوبة');
       return;
     }
 
     if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
-      setError('يرجى إدخال سعر صحيح أكبر من صفر');
+      setError('يرجى إدخال أجر الشفت أو السعر بشكل صحيح');
       return;
     }
 
@@ -176,24 +220,37 @@ export default function AddSkillPage() {
         userProfile.status === 'banned');
 
     if (isBlocked) {
-      setError('تم إيقاف حسابك من قِبل الإدارة، لا يمكنك نشر خدمات حالياً.');
+      setError('تم إيقاف حسابك من قِبل الإدارة، لا يمكنك النشر حالياً.');
       setSubmitting(false);
       return;
     }
 
     if (!isAdmin && userProfile.account_type === 'client') {
-      setError('لا يمكنك نشر خدمة بحساب عميل');
+      setError('لا يمكنك إضافة خبرة بحساب عميل');
       setSubmitting(false);
       return;
     }
 
     if (!isAdmin && userProfile.account_type === 'business') {
-      setError('حسابات المنشآت مخصصة لنشر الوظائف وطلب الخدمات؛ يمكنك نشر فرص العمل من صفحة نشر وظيفة.');
+      setError('حسابات المطاعم والكافيهات مخصصة لطلب الشفتات؛ يمكنك نشر طلب شفت من صفحة «اطلب شفت».');
       setSubmitting(false);
       return;
     }
 
     const targetStatus = isAdmin ? 'published' : 'pending';
+
+    // دمج تفاصيل الحي ووقت الشفت المفضل ضمن الوصف لضمان التوافق التام مع مخطط جدول listings
+    const shiftObj = SHIFT_OPTIONS.find((s) => s.value === preferredShift);
+    const metaHeader = [
+      district ? `الحي في ${DEFAULT_CITY}: ${district}` : '',
+      shiftObj ? `الشفت المفضل: ${shiftObj.label}` : '',
+    ]
+      .filter(Boolean)
+      .join(' | ');
+
+    const finalDescription = [metaHeader, description.trim()]
+      .filter(Boolean)
+      .join('\n');
 
     const { data: insertedListing, error: insertError } = await supabase
       .from('listings')
@@ -201,17 +258,17 @@ export default function AddSkillPage() {
         provider_id: userProfile.id,
         category_id: categoryId,
         service_name: trimmedServiceName,
-        description: description.trim() || null,
+        description: finalDescription || null,
         price: numericPrice,
         experience: experience.trim() || null,
-        city,
+        city: DEFAULT_CITY,
         status: targetStatus,
       })
       .select()
       .single();
 
     if (insertError || !insertedListing) {
-      setError(insertError?.message || 'تعذر حفظ الخدمة، يرجى المحاولة مرة أخرى');
+      setError(insertError?.message || 'تعذر حفظ البيانات، يرجى المحاولة مرة أخرى');
       setSubmitting(false);
       return;
     }
@@ -274,16 +331,16 @@ export default function AddSkillPage() {
               <div className="flex h-20 w-20 mx-auto items-center justify-center rounded-full bg-success-100 mb-4">
                 <CheckCircle size={44} className="text-success-600" />
               </div>
-              <h2 className="text-xl font-black text-slate-800 mb-2">تم نشر خدمتك بنجاح!</h2>
-              <p className="text-slate-500">خدمتك الآن متاحة للعملاء في المنصة وتقبل الطلبات.</p>
+              <h2 className="text-xl font-black text-slate-800 mb-2">تم نشر ملفك بنجاح!</h2>
+              <p className="text-slate-500">خبرتك الآن ظاهرة للمطاعم والكافيهات في {DEFAULT_CITY}.</p>
             </>
           ) : (
             <>
               <div className="flex h-20 w-20 mx-auto items-center justify-center rounded-full bg-orange-100 mb-4">
                 <Clock size={44} className="text-orange-600" />
               </div>
-              <h2 className="text-xl font-black text-slate-800 mb-2">تم إرسال خدمتك للمراجعة!</h2>
-              <p className="text-slate-500">سيتم مراجعة خدمتك من قِبل الإدارة والموافقة عليها قبل نشرها للعملاء.</p>
+              <h2 className="text-xl font-black text-slate-800 mb-2">تم إرسال طلبك للمراجعة!</h2>
+              <p className="text-slate-500">سيتم مراجعة ملفك من قِبل إدارة مِهرة والموافقة عليه قبل عرضه للمطاعم والكافيهات في {DEFAULT_CITY}.</p>
             </>
           )}
         </div>
@@ -294,42 +351,21 @@ export default function AddSkillPage() {
   return (
     <div className="pb-20 md:pb-8">
       <div className="mx-auto max-w-2xl px-4 py-6">
-        <h1 className="text-2xl font-black text-slate-800 mb-1">أضف مهارتك</h1>
-        <p className="text-slate-500 mb-6">شارك مهارتك مع العملاء الذين يحتاجونها</p>
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <h1 className="text-2xl font-black text-slate-800">سجّل خبرتك للشفتات</h1>
+          <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-3 py-1 text-xs font-bold text-primary-700">
+            <MapPin size={13} />
+            {DEFAULT_CITY}
+          </span>
+        </div>
+        <p className="text-slate-500 mb-6">اعرض خبرتك في الضيافة لتستقطبك المطاعم والكافيهات في {DEFAULT_CITY} للشفتات والعمل الجزئي</p>
 
         <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Service name */}
+          {/* Category & Service name */}
           <div className="card p-5 space-y-4">
-            <div>
-              <label className="block text-sm font-bold text-slate-700 mb-2">اسم الخدمة *</label>
-              {availableServices.length > 0 ? (
-                <select
-                  value={serviceName}
-                  onChange={(e) => setServiceName(e.target.value)}
-                  required
-                  className="input-field"
-                >
-                  <option value="">اختر الخدمة</option>
-                  {availableServices.map((s) => (
-                    <option key={s.id} value={s.name}>{s.name}</option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  type="text"
-                  value={serviceName}
-                  onChange={(e) => setServiceName(e.target.value)}
-                  required
-                  placeholder={categoryId ? 'اكتب اسم الخدمة' : 'اختر التصنيف أولاً'}
-                  className="input-field"
-                  disabled={!categoryId}
-                />
-              )}
-            </div>
-
             {/* Category */}
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-2">التصنيف *</label>
+              <label className="block text-sm font-bold text-slate-700 mb-2">القسم / التخصص *</label>
               <div className="grid grid-cols-2 gap-2">
                 {categories.map((cat) => {
                   const color = getCategoryColor(cat.name);
@@ -345,10 +381,7 @@ export default function AddSkillPage() {
                       }`}
                     >
                       <span className={`flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br ${color.gradient} text-white text-xs`}>
-                        {cat.name === 'التقنية والرقمية' ? '💻' :
-                         cat.name === 'الأعمال والإدارة' ? '💼' :
-                         cat.name === 'المطاعم والضيافة' ? '🍔' :
-                         (cat.name === 'الحرف اليدوية' || cat.name === 'Handicrafts') ? '🔧' : '✨'}
+                        {getCategoryEmoji(cat.name)}
                       </span>
                       <span className="text-xs leading-tight text-right">{cat.name}</span>
                     </button>
@@ -357,13 +390,61 @@ export default function AddSkillPage() {
               </div>
             </div>
 
-            {/* City */}
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-2">المدينة *</label>
-              <select value={city} onChange={(e) => setCity(e.target.value)} required className="input-field">
-                <option value="">اختر المدينة</option>
-                {cities.map((c) => (
-                  <option key={c.id} value={c.name}>{c.name}</option>
+              <label className="block text-sm font-bold text-slate-700 mb-2">المسمى الوظيفي / التخصص *</label>
+              {availableServices.length > 0 ? (
+                <select
+                  value={serviceName}
+                  onChange={(e) => setServiceName(e.target.value)}
+                  required
+                  className="input-field"
+                >
+                  <option value="">اختر التخصص (مثال: باريستا، كاشير، طباخ، نادل...)</option>
+                  {availableServices.map((s) => (
+                    <option key={s.id} value={s.name}>{s.name}</option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={serviceName}
+                  onChange={(e) => setServiceName(e.target.value)}
+                  required
+                  placeholder={categoryId ? 'مثال: باريستا قهوة مختصة، كاشير، شيف شاورما...' : 'اختر القسم أولاً'}
+                  className="input-field"
+                  disabled={!categoryId}
+                />
+              )}
+            </div>
+
+            {/* City & District */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-2">المدينة *</label>
+                <select value={city} onChange={(e) => setCity(e.target.value)} required className="input-field">
+                  <option value={DEFAULT_CITY}>{DEFAULT_CITY}</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-2">الحي القريب في {DEFAULT_CITY}</label>
+                <select value={district} onChange={(e) => setDistrict(e.target.value)} className="input-field">
+                  <option value="">اختر الحي (اختياري)</option>
+                  {ALL_SANAA_DISTRICTS.map((d) => (
+                    <option key={d} value={d}>حي {d}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Preferred Shift */}
+            <div>
+              <label className="block text-sm font-bold text-slate-700 mb-2">وقت الشفت المفضل</label>
+              <select value={preferredShift} onChange={(e) => setPreferredShift(e.target.value)} className="input-field">
+                <option value="">جميع الشفتات / مرن</option>
+                {SHIFT_OPTIONS.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label} ({s.timeHint})
+                  </option>
                 ))}
               </select>
             </div>
@@ -372,11 +453,11 @@ export default function AddSkillPage() {
           {/* Details */}
           <div className="card p-5 space-y-4">
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-2">الوصف</label>
+              <label className="block text-sm font-bold text-slate-700 mb-2">نبذة عن خبرتك وأوقات تفرغك</label>
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="اشرح خدمتك بالتفصيل..."
+                placeholder={`اذكر المطاعم أو الكافيهات التي عملت بها سابقاً في ${DEFAULT_CITY}، والمهارات التي تتقنها...`}
                 rows={4}
                 className="input-field resize-none"
               />
@@ -384,24 +465,24 @@ export default function AddSkillPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">السعر (ر.ي) *</label>
+                <label className="block text-sm font-bold text-slate-700 mb-2">أجر الشفت المتوقع (ر.ي) *</label>
                 <input
                   type="number"
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
                   required
-                  placeholder="0"
+                  placeholder="مثال: 3500"
                   className="input-field"
                   min="1"
                 />
               </div>
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">الخبرة</label>
+                <label className="block text-sm font-bold text-slate-700 mb-2">سنوات الخبرة</label>
                 <input
                   type="text"
                   value={experience}
                   onChange={(e) => setExperience(e.target.value)}
-                  placeholder="مثال: 5 سنوات"
+                  placeholder="مثال: 3 سنوات"
                   className="input-field"
                 />
               </div>
@@ -410,7 +491,7 @@ export default function AddSkillPage() {
 
           {/* Images */}
           <div className="card p-5">
-            <label className="block text-sm font-bold text-slate-700 mb-3">صور الأعمال (اختياري)</label>
+            <label className="block text-sm font-bold text-slate-700 mb-3">صور من أعمالك أو شهاداتك (اختياري)</label>
             <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
               {workImages.map((img, i) => (
                 <div key={i} className="relative aspect-square rounded-xl overflow-hidden group">
@@ -443,7 +524,7 @@ export default function AddSkillPage() {
                 </label>
               )}
             </div>
-            <p className="text-xs text-slate-400 mt-2">يتم ضغط الصور تلقائياً لرفع سريع وحفظ الجودة (حتى 5 صور)</p>
+            <p className="text-xs text-slate-400 mt-2">مثل: صور تحضير القهوة واللاتيه آرت، الأطباق، أو شهادات الخبرة (حتى 5 صور)</p>
           </div>
 
           {error && (
@@ -457,7 +538,7 @@ export default function AddSkillPage() {
                 جاري الإرسال...
               </span>
             ) : (
-              'إرسال الخدمة'
+              'إرسال للمراجعة والنشر'
             )}
           </button>
         </form>

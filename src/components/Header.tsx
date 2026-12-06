@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { DEFAULT_CITY } from '@/types';
 import Logo from './Logo';
 import NotificationBell from './NotificationBell';
 
@@ -16,6 +17,7 @@ export default function Header() {
   const menuRef = useRef<HTMLDivElement>(null);
 
   const isBusiness = profile?.account_type === 'business';
+  const displayName = (profile as any)?.business_name || profile?.full_name || 'مستخدم مِهرة';
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -28,17 +30,20 @@ export default function Header() {
   }, []);
 
   const navLinks = [
-    { to: '/services', label: 'سوق الخدمات', icon: Sparkles },
-    { to: '/jobs', label: 'سوق فرص العمل', icon: Briefcase },
-    { to: '/talents', label: 'دليل الكفاءات', icon: Users },
+    { to: '/jobs', label: 'سوق الشفتات', icon: Briefcase },
+    { to: '/talents', label: 'كوادر الضيافة', icon: Users },
+    { to: '/services', label: 'الخبرات والخدمات', icon: Sparkles },
   ];
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-lg">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 gap-3">
         <div className="flex items-center gap-6">
-          <Link to="/" className="shrink-0">
+          <Link to="/" className="shrink-0 flex items-center gap-2">
             <Logo size="sm" />
+            <span className="hidden lg:inline-flex items-center rounded-full bg-primary-50 px-2.5 py-0.5 text-[11px] font-bold text-primary-700">
+              {DEFAULT_CITY}
+            </span>
           </Link>
 
           {/* روابط الأسواق الرئيسية */}
@@ -80,13 +85,13 @@ export default function Header() {
             {/* زر الإجراء الأساسي حسب نوع الحساب */}
             {isBusiness ? (
               <Link to="/post-job" className="btn-primary hidden sm:inline-flex !px-4 !py-2.5 !text-sm">
-                <Briefcase size={18} />
-                نشر فرصة عمل
+                <Plus size={18} />
+                اطلب شفت
               </Link>
             ) : (
               <Link to="/add-skill" className="btn-primary hidden sm:inline-flex !px-4 !py-2.5 !text-sm">
                 <Plus size={18} />
-                أضف مهارتك
+                سجّل خبرتك
               </Link>
             )}
           </div>
@@ -100,7 +105,7 @@ export default function Header() {
                 {profile.avatar_url ? (
                   <img
                     src={profile.avatar_url}
-                    alt={profile.full_name}
+                    alt={displayName}
                     className="h-9 w-9 rounded-full object-cover"
                     onError={(e) => {
                       e.currentTarget.style.display = 'none';
@@ -113,7 +118,7 @@ export default function Header() {
                     profile.avatar_url ? 'hidden' : ''
                   }`}
                 >
-                  {((profile as any).business_name || profile.full_name).charAt(0)}
+                  {displayName.charAt(0)}
                 </div>
                 <ChevronDown size={16} className="text-slate-400 hidden sm:block" />
               </button>
@@ -121,10 +126,13 @@ export default function Header() {
               {menuOpen && (
                 <div className="absolute left-0 mt-2 w-56 animate-slide-down rounded-2xl border border-slate-100 bg-white p-2 shadow-xl shadow-slate-200/60">
                   <div className="px-3 py-2 border-b border-slate-100 mb-1">
-                    <p className="text-sm font-bold text-slate-800 truncate">
-                      {(profile as any).business_name || profile.full_name}
-                    </p>
-                    <p className="text-xs text-slate-400 truncate">{profile.email}</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-bold text-slate-800 truncate">{displayName}</p>
+                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                        {isBusiness ? 'منشأة' : 'كادر'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-400 truncate mt-0.5">{profile.email}</p>
                   </div>
 
                   {/* روابط سريعة للجوال داخل القائمة */}

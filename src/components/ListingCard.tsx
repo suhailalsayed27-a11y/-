@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
-import { MapPin, Eye, ShieldCheck } from 'lucide-react';
+import { MapPin, Eye, ShieldCheck, Briefcase } from 'lucide-react';
 import type { Listing } from '@/types';
-import { getCategoryColor } from '@/types';
+import { getCategoryColor, DEFAULT_CITY } from '@/types';
+import { formatYER } from '@/lib/commission';
 import StarRating from './StarRating';
 
 interface ListingCardProps {
@@ -12,10 +13,11 @@ export default function ListingCard({ listing }: ListingCardProps) {
   const color = getCategoryColor(listing.category?.name || '');
   const providerExtra = (listing.provider || {}) as Record<string, any>;
   const avatar = listing.provider?.avatar_url;
-  const providerName = listing.provider?.full_name || 'مقدم خدمة';
+  const providerName = listing.provider?.full_name || 'كادر ضيافة';
   const isVerified = Boolean(providerExtra.is_verified || listing.provider?.provider_verified);
   const isAvailable = providerExtra.is_available_now !== false;
   const district = providerExtra.district as string | undefined;
+  const cityLabel = listing.city || DEFAULT_CITY;
 
   return (
     <Link
@@ -33,7 +35,7 @@ export default function ListingCard({ listing }: ListingCardProps) {
             <img
               src={avatar}
               alt={providerName}
-              className="h-14 w-14 rounded-full bg-slate-50 object-contain p-0.5 ring-4 ring-white shadow-md"
+              className="h-14 w-14 rounded-full bg-slate-50 object-cover p-0.5 ring-4 ring-white shadow-md"
               onError={(e) => {
                 e.currentTarget.style.display = 'none';
                 e.currentTarget.nextElementSibling?.classList.remove('hidden');
@@ -49,14 +51,14 @@ export default function ListingCard({ listing }: ListingCardProps) {
           </div>
           {isAvailable && (
             <span
-              title="متاح للعمل الآن"
+              title="متاح للشفتات الآن"
               className="absolute bottom-0.5 left-0.5 h-3.5 w-3.5 rounded-full bg-emerald-500 ring-2 ring-white"
             />
           )}
         </div>
         {listing.featured && (
           <span className="absolute top-3 left-3 rounded-full bg-accent-500 px-2.5 py-1 text-xs font-bold text-white shadow-md">
-            مميزة
+            كادر مميز
           </span>
         )}
       </div>
@@ -81,14 +83,20 @@ export default function ListingCard({ listing }: ListingCardProps) {
           <span className="flex items-center gap-1">
             <MapPin size={14} className="text-primary-500 shrink-0" />
             <span>
-              {listing.city}
+              {cityLabel}
               {district ? ` - ${district}` : ''}
             </span>
           </span>
+          {listing.experience && (
+            <span className="flex items-center gap-1 text-slate-500">
+              <Briefcase size={13} className="text-slate-400 shrink-0" />
+              <span>{listing.experience}</span>
+            </span>
+          )}
           {isAvailable && (
             <span className="inline-flex items-center gap-1 font-bold text-emerald-600">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              متاح الآن
+              متاح للشفت
             </span>
           )}
         </div>
@@ -100,13 +108,13 @@ export default function ListingCard({ listing }: ListingCardProps) {
         <div className="mt-auto flex items-center justify-between pt-4">
           <div>
             <span className="text-lg font-black text-primary-600">
-              {Number(listing.price).toLocaleString('ar-EG')}
+              {formatYER(Number(listing.price))}
             </span>
-            <span className="text-xs text-slate-400 mr-1">ر.ي</span>
+            <span className="text-xs text-slate-400 mr-1">ر.ي / شفت</span>
           </div>
           <span className="flex items-center gap-1 rounded-lg bg-primary-50 px-3 py-1.5 text-xs font-bold text-primary-700 transition-colors group-hover:bg-primary-100">
             <Eye size={14} />
-            عرض الخدمة
+            عرض الملف
           </span>
         </div>
       </div>

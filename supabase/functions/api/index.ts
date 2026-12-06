@@ -86,6 +86,7 @@ async function getListings(_req: Request, _match: RegExpMatchArray): Promise<Res
       provider:profiles(id, full_name, avatar_url, city, provider_verified)
     `)
     .eq("status", "published")
+    .eq("city", "صنعاء")
     .order("featured", { ascending: false })
     .order("rating", { ascending: false });
   if (error) return errorResponse("حدث خطأ، حاول مرة أخرى.", 500);
@@ -134,6 +135,7 @@ async function getCities(_req: Request, _match: RegExpMatchArray): Promise<Respo
   const { data, error } = await publicSupabase
     .from("cities")
     .select("id, name, sort_order")
+    .eq("name", "صنعاء")
     .order("sort_order");
   if (error) return errorResponse("حدث خطأ، حاول مرة أخرى.", 500);
   return jsonResponse({ data });

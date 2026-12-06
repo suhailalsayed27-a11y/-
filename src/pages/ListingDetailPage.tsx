@@ -12,13 +12,13 @@ import type { Listing, Review, ListingImage } from '@/types';
 import StarRating from '@/components/StarRating';
 
 type DetailedListing = Listing & { rejection_reason?: string | null };
-type DetailedReview = Review & { client?: { full_name?: string | null } | null };
+type DetailedReview = Review & { client?: { full_name?: string | null; business_name?: string | null } | null };
 
 const SHIFT_LABELS: Record<string, string> = {
   morning: 'فترة صباحية',
   evening: 'فترة مسائية',
   full_day: 'دوام كامل',
-  urgent: 'طوارئ / فوري',
+  urgent: 'تغطية طارئة / فوري',
 };
 
 export default function ListingDetailPage() {
@@ -95,7 +95,9 @@ export default function ListingDetailPage() {
 
       const enrichedReviews = rawReviews.map((rev) => ({
         ...rev,
-        client: rev.client_id ? (profilesMap.get(rev.client_id) as { full_name?: string | null } | undefined) || null : null,
+        client: rev.client_id
+          ? (profilesMap.get(rev.client_id) as { full_name?: string | null; business_name?: string | null } | undefined) || null
+          : null,
       }));
 
       setReviews(enrichedReviews);
@@ -228,9 +230,9 @@ export default function ListingDetailPage() {
   if (!listing || (!isPubliclyVisible && !isOwner && !isAdmin)) {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-center px-4">
-        <h2 className="text-xl font-bold text-slate-700">الخدمة غير متاحة حالياً</h2>
-        <p className="text-sm text-slate-400 mt-1">قد تكون هذه الخدمة قيد المراجعة أو غير منشورة</p>
-        <Link to="/services" className="btn-primary mt-4">العودة للخدمات</Link>
+        <h2 className="text-xl font-bold text-slate-700">الخبرة أو الخدمة غير متاحة حالياً</h2>
+        <p className="text-sm text-slate-400 mt-1">قد تكون قيد المراجعة أو غير منشورة حالياً</p>
+        <Link to="/services" className="btn-primary mt-4">العودة للخبرات والخدمات</Link>
       </div>
     );
   }
@@ -238,7 +240,7 @@ export default function ListingDetailPage() {
   const color = getCategoryColor(listing.category?.name || '');
   const providerExtra = listing.provider as Record<string, unknown> | undefined;
   const providerAvatar = listing.provider?.avatar_url;
-  const providerName = listing.provider?.full_name || 'مقدم خدمة';
+  const providerName = listing.provider?.full_name || 'كادر ضيافة';
   const isProviderVerified = Boolean(providerExtra?.is_verified || listing.provider?.provider_verified);
   const isProviderAvailable = providerExtra?.is_available_now !== false;
   const providerDistrict = typeof providerExtra?.district === 'string' ? providerExtra.district : null;
@@ -252,7 +254,7 @@ export default function ListingDetailPage() {
         {/* Breadcrumb */}
         <Link to="/services" className="flex items-center gap-1 text-sm font-bold text-slate-500 hover:text-primary-600 mb-4">
           <ArrowRight size={16} />
-          العودة للخدمات
+          العودة للخبرات والخدمات
         </Link>
 
         {/* تنبيه حالة الخدمة لصاحبها أو للأدمن إذا لم تكن منشورة */}
@@ -266,17 +268,17 @@ export default function ListingDetailPage() {
               {listing.status === 'rejected' ? (
                 <>
                   <AlertCircle size={18} className="text-error-600 shrink-0" />
-                  <span>هذه الخدمة مرفوضة ولا تظهر للعملاء</span>
+                  <span>هذا الملف مرفوض ولا يظهر للمطاعم والكافيهات</span>
                 </>
               ) : listing.status === 'pending' ? (
                 <>
                   <Clock size={18} className="text-accent-600 shrink-0" />
-                  <span>هذه الخدمة بانتظار موافقة الإدارة ولا تظهر للعملاء بعد</span>
+                  <span>هذا الملف بانتظار موافقة إدارة مِهرة ولا يظهر للعملاء بعد</span>
                 </>
               ) : (
                 <>
                   <AlertCircle size={18} className="text-slate-600 shrink-0" />
-                  <span>هذه الخدمة مخفية حالياً</span>
+                  <span>هذا الملف مخفي حالياً</span>
                 </>
               )}
             </div>
@@ -306,7 +308,7 @@ export default function ListingDetailPage() {
             <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent" />
             {listing.featured && (
               <span className="absolute top-4 left-4 rounded-full bg-accent-500 px-3 py-1 text-xs font-bold text-white shadow-md">
-                خدمة مميزة
+                كادر مميز
               </span>
             )}
           </div>
@@ -333,7 +335,7 @@ export default function ListingDetailPage() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <p className="text-sm text-slate-500">
-                    مقدم الخدمة: <span className="font-bold text-slate-800">{providerName}</span>
+                    الكادر / مقدم الخدمة: <span className="font-bold text-slate-800">{providerName}</span>
                   </p>
                   {isProviderVerified && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-bold text-blue-700">
@@ -353,7 +355,7 @@ export default function ListingDetailPage() {
                         isProviderAvailable ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
                       }`}
                     />
-                    {isProviderAvailable ? 'متاح الآن' : 'غير متاح حالياً'}
+                    {isProviderAvailable ? 'جاهز للشفت الآن' : 'غير متاح حالياً'}
                   </span>
                 </div>
 
@@ -361,7 +363,7 @@ export default function ListingDetailPage() {
                   <span className={`badge ${color.bg} ${color.text}`}>{listing.category?.name}</span>
                   <span className="flex items-center gap-1 text-sm text-slate-500">
                     <MapPin size={14} className="text-primary-500" />
-                    {listing.city}{providerDistrict ? ` - ${providerDistrict}` : ''}
+                    {listing.city || 'صنعاء'}{providerDistrict ? ` - حي ${providerDistrict}` : ''}
                   </span>
                   <StarRating rating={listing.rating} size={14} showNumber count={listing.rating_count} />
                 </div>
@@ -369,7 +371,7 @@ export default function ListingDetailPage() {
                 {providerShifts.length > 0 && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
                     <span className="text-xs text-slate-400 flex items-center gap-1">
-                      <Clock size={12} /> أوقات العمل:
+                      <Clock size={12} /> أوقات الشفتات المفضلة:
                     </span>
                     {providerShifts.map((shift) => (
                       <span
@@ -387,7 +389,7 @@ export default function ListingDetailPage() {
             {/* Price */}
             <div className="mt-6 flex items-center justify-between rounded-2xl bg-slate-50 p-4">
               <div>
-                <span className="text-xs text-slate-400">السعر</span>
+                <span className="text-xs text-slate-400">أجر الشفت / الخدمة</span>
                 <div className="flex items-center gap-1">
                   <span className="text-2xl font-black text-primary-600">{formatYER(listing.price)}</span>
                   <span className="text-sm text-slate-400">ر.ي</span>
@@ -396,7 +398,7 @@ export default function ListingDetailPage() {
               <div className="flex items-center gap-2 text-sm text-slate-500">
                 <Briefcase size={16} className="text-slate-400" />
                 <span>
-                  {listing.experience || (providerExpYears ? `${providerExpYears} سنوات خبرة` : 'غير محدد')}
+                  {listing.experience || (providerExpYears ? `${providerExpYears} سنوات خبرة` : 'خبرة عملية')}
                 </span>
               </div>
             </div>
@@ -404,24 +406,24 @@ export default function ListingDetailPage() {
             {/* Action buttons */}
             {isOwner ? (
               <div className="mt-4 rounded-xl bg-slate-50 border border-slate-200 p-3 text-center text-sm font-bold text-slate-600">
-                هذه خدمتك الخاصة — يمكنك تعديلها أو إدارتها من <Link to="/profile" className="text-primary-600 underline">ملفك الشخصي</Link>
+                هذا ملفك الخاص — يمكنك تعديله أو إدارته من <Link to="/profile" className="text-primary-600 underline">ملفك الشخصي</Link>
               </div>
             ) : isPubliclyVisible ? (
               <div className="mt-4 flex gap-3">
                 <button onClick={handleContact} className="btn-secondary flex-1">
                   <MessageCircle size={20} />
-                  تواصل مع مقدم الخدمة
+                  مراسلة الكادر
                 </button>
                 <button onClick={handleOpenOrderModal} className="btn-primary flex-1">
                   <ShoppingCart size={20} />
-                  طلب الخدمة
+                  حجز شفت / خدمة
                 </button>
               </div>
             ) : null}
 
             <div className="mt-6 mb-4 p-4 bg-yellow-50 border-r-4 border-yellow-500 rounded-lg shadow-sm">
               <p className="text-sm text-yellow-800 text-right font-cairo leading-relaxed">
-                <span className="font-bold">🛡️ سلامتك وحقوقك تهمنا:</span> تجنّب الاتفاقات والمدفوعات خارج منصة مَهَرَة، لأن المنصة لن تتمكن من حماية حقوقك أو معالجة النزاعات المالية في حال تم الدفع خارجها.
+                <span className="font-bold">🛡️ سلامتك وحقوقك تهمنا:</span> تجنّب الاتفاقات والمدفوعات خارج منصة مِهرة، لأن المنصة لن تتمكن من حماية حقوقك أو معالجة النزاعات المالية في حال تم الدفع خارجها.
               </p>
             </div>
           </div>
@@ -430,15 +432,15 @@ export default function ListingDetailPage() {
         {/* Description */}
         {listing.description && (
           <div className="card p-6 mb-6">
-            <h2 className="text-lg font-bold text-slate-800 mb-3">وصف الخدمة</h2>
-            <p className="text-slate-600 leading-relaxed">{listing.description}</p>
+            <h2 className="text-lg font-bold text-slate-800 mb-3">تفاصيل الخبرة والمهام</h2>
+            <p className="text-slate-600 leading-relaxed whitespace-pre-line">{listing.description}</p>
           </div>
         )}
 
         {/* Gallery */}
         {galleryImages.length > 0 && (
           <div className="card p-6 mb-6">
-            <h2 className="text-lg font-bold text-slate-800 mb-4">معرض الأعمال</h2>
+            <h2 className="text-lg font-bold text-slate-800 mb-4">معرض الأعمال والشهادات</h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {galleryImages.map((img) => (
                 <button
@@ -456,7 +458,7 @@ export default function ListingDetailPage() {
         {/* Reviews */}
         <div className="card p-6">
           <h2 className="text-lg font-bold text-slate-800 mb-4">
-            التقييمات ({reviews.length})
+            تقييمات المطاعم والكافيهات ({reviews.length})
           </h2>
           {reviews.length === 0 ? (
             <p className="text-sm text-slate-400 text-center py-6">لا توجد تقييمات بعد</p>
@@ -466,7 +468,7 @@ export default function ListingDetailPage() {
                 <div key={rev.id} className="border-b border-slate-100 pb-4 last:border-0">
                   <div className="flex items-center justify-between mb-2">
                     <span className="font-bold text-slate-700">
-                      {rev.client_name || rev.client?.full_name || 'عميل مَهَرَة'}
+                      {rev.client_name || rev.client?.business_name || rev.client?.full_name || 'منشأة في مِهرة'}
                     </span>
                     <StarRating rating={rev.rating} size={14} />
                   </div>
@@ -509,16 +511,16 @@ export default function ListingDetailPage() {
                 </div>
               ) : (
                 <>
-                  <h3 className="text-lg font-black text-slate-800 mb-1">ملخص الطلب</h3>
+                  <h3 className="text-lg font-black text-slate-800 mb-1">ملخص طلب الحجز</h3>
                   <p className="text-sm text-slate-500 mb-4">{listing.service_name} — {providerName}</p>
 
                   <div className="space-y-4">
                     <div>
-                      <label className="block text-sm font-bold text-slate-700 mb-2">ملاحظات لمقدم الخدمة (اختياري)</label>
+                      <label className="block text-sm font-bold text-slate-700 mb-2">تفاصيل الشفت أو الملاحظات (اختياري)</label>
                       <textarea
                         value={orderNotes}
                         onChange={(e) => setOrderNotes(e.target.value)}
-                        placeholder="أضف تفاصيل عن ما تحتاجه..."
+                        placeholder="حدد يوم وساعات الشفت وعنوان المطعم أو الكافيه في صنعاء..."
                         rows={3}
                         className="input-field resize-none"
                       />
@@ -527,11 +529,11 @@ export default function ListingDetailPage() {
                     {/* Fee breakdown */}
                     <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4 space-y-2.5">
                       <div className="flex items-center justify-between text-sm">
-                        <span className="text-slate-500">قيمة الخدمة</span>
+                        <span className="text-slate-500">أجر الشفت / الخدمة</span>
                         <span className="font-bold text-slate-700">{formatYER(fees.service_price)} ريال</span>
                       </div>
                       <div className="flex items-center justify-between text-sm">
-                        <span className="text-slate-500">رسوم مَهَرَة</span>
+                        <span className="text-slate-500">رسوم مِهرة</span>
                         <span className="font-bold text-accent-600">+ {formatYER(fees.customer_fee)} ريال</span>
                       </div>
                       <div className="h-px bg-slate-200" />
@@ -554,11 +556,11 @@ export default function ListingDetailPage() {
                       </div>
                       {walletBalance !== null && !hasEnoughBalance ? (
                         <p className="mt-2 text-xs text-error-700 font-bold leading-relaxed">
-                          رصيدك الحالي غير كافٍ لإتمام الطلب. <Link to="/wallet" className="underline">اشحن محفظتك أولاً</Link>
+                          رصيدك الحالي غير كافٍ لإتمام الحجز. <Link to="/wallet" className="underline">اشحن محفظتك أولاً</Link>
                         </p>
                       ) : (
                         <p className="mt-2 text-xs text-slate-500 leading-relaxed">
-                          سيتم خصم المبلغ وحجزه في ضمان المنصة، وسيظهر لمقدم الخدمة خيار تأكيد استلام العمل وبدء التنفيذ فوراً.
+                          سيتم خصم المبلغ وحجزه في ضمان مِهرة، وسيظهر للكادر خيار تأكيد القبول وبدء التنفيذ فوراً.
                         </p>
                       )}
                     </div>
@@ -588,7 +590,7 @@ export default function ListingDetailPage() {
                         ) : (
                           <span className="flex items-center gap-2">
                             <ShoppingCart size={18} />
-                            دفع وتأكيد الطلب
+                            دفع وتأكيد الحجز
                           </span>
                         )}
                       </button>

@@ -1,3 +1,6 @@
+/**
+ * هيكل تفصيل الرسوم والمستحقات المالية لطلبات الشفتات والخدمات في منصة «مِهرة»
+ */
 export interface FeeBreakdown {
   service_price: number;
   customer_fee: number;
@@ -7,6 +10,9 @@ export interface FeeBreakdown {
   mahra_revenue: number;
 }
 
+/**
+ * إعدادات العمولات والحدود الدنيا من جدول commission_settings في قاعدة البيانات
+ */
 export interface CommissionSettings {
   customer_fee_percentage: number;
   provider_fee_percentage: number;
@@ -30,6 +36,9 @@ function toSafeNonNegative(value: unknown, fallback: number): number {
   return Number.isFinite(num) && num >= 0 ? num : fallback;
 }
 
+/**
+ * احتساب أجر الشفت/الخدمة، رسوم المنشأة، رسوم الكادر، وصافي المستحقات بالريال اليمني
+ */
 export function calculateFees(
   price: number,
   settings?: Partial<CommissionSettings> | null
@@ -82,8 +91,11 @@ export function calculateFees(
   };
 }
 
+/**
+ * تنسيق المبالغ بالريال اليمني (صنعاء)
+ */
 export function formatYER(amount: number | null | undefined): string {
   const numeric = Number(amount);
   if (!Number.isFinite(numeric)) return '0';
-  return numeric.toLocaleString('ar-EG');
+  return numeric.toLocaleString('ar-YE');
 }

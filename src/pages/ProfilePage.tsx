@@ -9,45 +9,50 @@ import {
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStaticData } from '@/hooks/useStaticData';
-
+import {
+  DEFAULT_CITY,
+  SANAA_DISTRICTS,
+  SHIFT_OPTIONS,
+  HOSPITALITY_ROLES,
+} from '@/types';
 import type { Listing, Order, Review } from '@/types';
+import { formatYER } from '@/lib/commission';
 import ListingCard from '@/components/ListingCard';
 
 type Tab = 'services' | 'jobs' | 'orders' | 'reviews' | 'edit' | 'wallet';
 type UserListing = Listing & { rejection_reason?: string | null };
 
-const SHIFT_OPTIONS = [
-  { id: 'morning', label: 'فترة صباحية' },
-  { id: 'evening', label: 'فترة مسائية' },
-  { id: 'full_day', label: 'دوام كامل' },
-  { id: 'urgent', label: 'طوارئ / فوري' },
-];
-
-const DESIRED_ROLE_OPTIONS = [
-  'باريستا ومشروبات',
-  'كاشير ومحاسبة',
-  'طباخ ومساعد مطبخ',
-  'نادل وضيافة',
-  'مبيعات وخدمة عملاء',
-  'توصيل وسائقين',
-  'إدارة وإشراف',
-];
+const ALL_SANAA_DISTRICTS = Array.from(
+  new Set([
+    ...SANAA_DISTRICTS,
+    'شارع تعز',
+    'الستين الجنوبي',
+    'الستين الشمالي',
+    'الحصبة',
+    'بيت بوس',
+    'دار سلم',
+    'مذبح',
+    'شملان',
+    'التلفزيون',
+    'الجراف',
+    'باب اليمن',
+  ])
+);
 
 const BUSINESS_TYPES = [
   'مطعم',
   'كافيه / مقهى',
-  'شركة',
-  'مؤسسة',
-  'متجر / معرض',
+  'مخبز / حلويات',
   'فندق / ضيافة',
+  'مطبخ سحابي / تموين',
   'أخرى',
 ];
 
 const JOB_TYPE_LABELS: Record<string, string> = {
-  part_time: 'دوام جزئي',
+  shift: 'نظام ورديات / شفت',
+  part_time: 'دوام جزئي (Part-Time)',
+  temporary: 'عمل مؤقت / يومي',
   full_time: 'دوام كامل',
-  shift: 'نظام ورديات',
-  temporary: 'عمل مؤقت',
 };
 
 // ضغط الصورة وتحويلها إلى ArrayBuffer بصيغة JPEG لتسريع الرفع وتفادي أخطاء Safari iOS
@@ -109,7 +114,7 @@ async function prepareImageForUpload(file: File, maxDim = 1280, quality = 0.8): 
 
 export default function ProfilePage() {
   const { profile, session, loading, signOut, refreshProfile } = useAuth();
-  const { cities, categories, services } = useStaticData();
+  const { categories, services } = useStaticData();
   const navigate = useNavigate();
 
   const isBusiness = (profile?.account_type as string) === 'business';
@@ -131,7 +136,7 @@ export default function ProfilePage() {
   const [editingListing, setEditingListing] = useState<UserListing | null>(null);
   const [editServiceName, setEditServiceName] = useState('');
   const [editCategoryId, setEditCategoryId] = useState('');
-  const [editServiceCity, setEditServiceCity] = useState('');
+  const [editServiceCity, setEditServiceCity] = useState(DEFAULT_CITY);
   const [editDescription, setEditDescription] = useState('');
   const [editPrice, setEditPrice] = useState('');
   const [editExperience, setEditExperience] = useState('');
@@ -143,8 +148,9 @@ export default function ProfilePage() {
   const [editBusinessName, setEditBusinessName] = useState('');
   const [editBusinessType, setEditBusinessType] = useState('');
   const [editPhone, setEditPhone] = useState('');
-  const [editCity, setEditCity] = useState('');
+  const [editCity, setEditCity] = useState(DEFAULT_CITY);
   const [editDistrict, setEditDistrict] = useState('');
+  const [editCustomDistrict, setEditCustomDistrict] = useState('');
   const [editExperienceYears, setEditExperienceYears] = useState<number>(0);
   const [isAvailableNow, setIsAvailableNow] = useState<boolean>(true);
   const [openToWork, setOpenToWork] = useState<boolean>(true);
@@ -224,7 +230,7 @@ export default function ProfilePage() {
     } else {
       const { data: appsData } = await supabase
         .from('job_applications')
-        .select('*, job:jobs(id, title, job_type, city, business_id)')
+        .select('*, job:jobs(id, title, job_type, city, district, shift_dates, business_id)')
         .eq('applicant_id', profile.id)
         .order('created_at', { ascending: false });
       rawApps = appsData || [];
@@ -342,8 +348,20 @@ export default function ProfilePage() {
     setEditBusinessName(p.business_name || '');
     setEditBusinessType(p.business_type || '');
     setEditPhone(profile.phone || '');
-    setEditCity(profile.city || '');
-    setEditDistrict(p.district || '');
+    setEditCity(DEFAULT_CITY);
+
+    const savedDistrict = String(p.district || '').trim();
+    if (!savedDistrict) {
+      setEditDistrict('');
+      setEditCustomDistrict('');
+    } else if (ALL_SANAA_DISTRICTS.includes(savedDistrict)) {
+      setEditDistrict(savedDistrict);
+      setEditCustomDistrict('');
+    } else {
+      setEditDistrict('أخرى');
+      setEditCustomDistrict(savedDistrict);
+    }
+
     setEditExperienceYears(Number(p.experience_years || 0));
     setIsAvailableNow(p.is_available_now !== false);
     setOpenToWork(p.open_to_work !== false);
@@ -380,7 +398,7 @@ export default function ProfilePage() {
   };
 
   const handleDeleteJob = async (jobId: string) => {
-    if (!window.confirm('هل أنت متأكد من حذف إعلان الوظيفة؟')) return;
+    if (!window.confirm('هل أنت متأكد من حذف إعلان الشفت؟')) return;
     const { error } = await supabase.from('jobs').delete().eq('id', jobId);
     if (!error) {
       fetchUserData();
@@ -475,7 +493,7 @@ export default function ProfilePage() {
       setBackFile(null);
       setIdMessage({
         type: 'success',
-        text: 'تم رفع صور البطاقة الشخصية بنجاح! جاري مراجعتها من إدارة المنصة لتفعيل شارة (موثق).',
+        text: 'تم رفع صور البطاقة الشخصية بنجاح! جاري مراجعتها من إدارة مِهرة لتفعيل شارة (موثق).',
       });
     } catch (err: any) {
       setIdMessage({
@@ -491,7 +509,7 @@ export default function ProfilePage() {
     setEditingListing(listing);
     setEditServiceName(listing.service_name);
     setEditCategoryId(listing.category_id);
-    setEditServiceCity(listing.city);
+    setEditServiceCity(DEFAULT_CITY);
     setEditDescription(listing.description || '');
     setEditPrice(String(listing.price));
     setEditExperience(listing.experience || '');
@@ -503,7 +521,7 @@ export default function ProfilePage() {
     if (!editingListing || !profile) return;
 
     const numericPrice = Number(editPrice);
-    if (!editServiceName.trim() || !editCategoryId || !editServiceCity || !editPrice) {
+    if (!editServiceName.trim() || !editCategoryId || !editPrice) {
       setListingEditError('يرجى ملء جميع الحقول المطلوبة');
       return;
     }
@@ -523,7 +541,7 @@ export default function ProfilePage() {
       .update({
         service_name: editServiceName.trim(),
         category_id: editCategoryId,
-        city: editServiceCity,
+        city: DEFAULT_CITY,
         description: editDescription.trim() || null,
         price: numericPrice,
         experience: editExperience.trim() || null,
@@ -574,9 +592,12 @@ export default function ProfilePage() {
     }
 
     if (isBusiness && !editBusinessName.trim()) {
-      setProfileError('يرجى إدخال اسم المنشأة أو الشركة');
+      setProfileError('يرجى إدخال اسم المطعم أو الكافيه');
       return;
     }
+
+    const finalDistrict =
+      editDistrict === 'أخرى' ? editCustomDistrict.trim() : editDistrict.trim();
 
     setSavingProfile(true);
     let finalAvatarUrl = editAvatar;
@@ -631,8 +652,8 @@ export default function ProfilePage() {
                 desired_roles: desiredRoles,
               }),
           phone: editPhone.trim() || null,
-          city: editCity || null,
-          district: editDistrict.trim() || null,
+          city: DEFAULT_CITY,
+          district: finalDistrict || null,
           experience_years: Math.max(0, Number(editExperienceYears) || 0),
           is_available_now: isAvailableNow,
           available_shifts: availableShifts,
@@ -673,18 +694,18 @@ export default function ProfilePage() {
   const pExtra = profile as any;
   const isVerified = Boolean(pExtra.is_verified || profile.provider_verified);
   const verificationStatus: string = pExtra.verification_status || (isVerified ? 'verified' : 'unverified');
-  const displayName = (isBusiness ? (pExtra.business_name || profile.full_name) : profile.full_name) || 'مستخدم مَهَرَة';
+  const displayName = (isBusiness ? (pExtra.business_name || profile.full_name) : profile.full_name) || 'مستخدم مِهرة';
 
   const tabs: { key: Tab; label: string; count?: number }[] = isBusiness
     ? [
-        { key: 'jobs', label: 'وظائف المنشأة', count: businessJobs.length },
+        { key: 'jobs', label: 'شفتات المنشأة', count: businessJobs.length },
         { key: 'orders', label: 'طلبات الخدمات', count: myOrders.length },
         { key: 'wallet', label: 'المحفظة' },
         { key: 'edit', label: 'بيانات المنشأة' },
       ]
     : [
-        { key: 'services', label: 'خدماتي', count: myListings.length },
-        { key: 'jobs', label: 'طلبات التوظيف', count: myApplications.length },
+        { key: 'services', label: 'خبراتي وخدماتي', count: myListings.length },
+        { key: 'jobs', label: 'طلبات الشفتات', count: myApplications.length },
         { key: 'orders', label: 'الطلبات', count: myOrders.length },
         { key: 'wallet', label: 'المحفظة' },
         { key: 'reviews', label: 'التقييمات', count: myReviews.length },
@@ -710,11 +731,13 @@ export default function ProfilePage() {
         {/* Profile header */}
         <div className="card overflow-hidden mb-6">
           <div className="relative h-32 overflow-hidden bg-gradient-to-l from-primary-600 to-primary-800">
-            <img
-              src="/مهرة1.png"
-              alt="شعار مَهَرَة"
-              className="absolute bottom-3 left-5 h-14 w-14 rounded-2xl object-cover opacity-80 shadow-lg ring-2 ring-white/30"
-            />
+            <div className="absolute bottom-3 left-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-white/95 p-2 shadow-lg ring-2 ring-white/30">
+              <img
+                src="/logo.png"
+                alt="شعار مِهرة"
+                className="h-full w-full object-contain"
+              />
+            </div>
             {profile.is_admin && (
               <span className="absolute top-4 left-4 flex items-center gap-1.5 rounded-full bg-white/20 backdrop-blur px-3 py-1 text-xs font-bold text-white">
                 <Shield size={14} />
@@ -737,7 +760,7 @@ export default function ProfilePage() {
               </div>
               <div className="flex-1 pb-1">
                 <p className="mb-0.5 text-xs font-bold text-primary-600">
-                  {isBusiness ? 'حساب منشأة / شركة' : 'حساب فرد'}
+                  {isBusiness ? 'حساب مطعم / كافيه / منشأة' : 'حساب كادر ضيافة / فرد'}
                 </p>
                 <div className="flex items-center gap-2 flex-wrap">
                   <h1 className="text-xl font-black text-slate-800">
@@ -751,20 +774,18 @@ export default function ProfilePage() {
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-3 mt-1 text-sm text-slate-500">
-                  {profile.city && (
-                    <span className="flex items-center gap-1">
-                      <MapPin size={14} className="text-primary-500" />
-                      {profile.city}{pExtra.district ? ` - ${pExtra.district}` : ''}
-                    </span>
-                  )}
+                  <span className="flex items-center gap-1">
+                    <MapPin size={14} className="text-primary-500" />
+                    {DEFAULT_CITY}{pExtra.district ? ` - ${pExtra.district}` : ''}
+                  </span>
                   <span className="flex items-center gap-1">
                     {isBusiness ? <Building2 size={14} className="text-primary-500" /> : <Briefcase size={14} className="text-primary-500" />}
-                    {isBusiness ? (pExtra.business_type || 'منشأة تجارية') : 'فرد (خدمات وتوظيف)'}
+                    {isBusiness ? (pExtra.business_type || 'مطعم / كافيه') : 'كادر شفتات وضيافة'}
                   </span>
                   {!isBusiness && (
                     <span className={`inline-flex items-center gap-1 text-xs font-bold ${pExtra.is_available_now !== false ? 'text-emerald-600' : 'text-slate-400'}`}>
                       <span className={`h-2 w-2 rounded-full ${pExtra.is_available_now !== false ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                      {pExtra.is_available_now !== false ? 'متاح للعمل' : 'غير متاح حالياً'}
+                      {pExtra.is_available_now !== false ? 'متاح للشفتات الآن' : 'غير متاح حالياً'}
                     </span>
                   )}
                 </div>
@@ -821,8 +842,8 @@ export default function ProfilePage() {
                 </p>
                 <p className="text-xs text-slate-600 mt-0.5">
                   {verificationStatus === 'pending'
-                    ? 'تقوم إدارة المنصة بمراجعة بطاقتك وسيتم تفعيل الشارة قريباً.'
-                    : 'الحسابات الموثقة تظهر في مقدمة نتائج البحث وتكسب ثقة أصحاب المطاعم والشركات.'}
+                    ? 'تقوم إدارة مِهرة بمراجعة بطاقتك وسيتم تفعيل الشارة قريباً.'
+                    : `الحسابات الموثقة تظهر في مقدمة نتائج البحث وتكسب ثقة أصحاب المطاعم والكافيهات في ${DEFAULT_CITY}.`}
                 </p>
               </div>
             </div>
@@ -844,7 +865,7 @@ export default function ProfilePage() {
             <div>
               <p className="font-bold text-slate-800">الرصيد الحالي بالمحفظة</p>
               <p className="text-xl font-black text-emerald-600 mt-0.5">
-                {walletBalance.toLocaleString('ar-EG')} ر.ي
+                {formatYER(walletBalance)} ر.ي
               </p>
             </div>
           </div>
@@ -878,21 +899,21 @@ export default function ProfilePage() {
             {isBusiness ? (
               <div>
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-bold text-slate-800">الوظائف المنشورة والمتقدمون</h2>
+                  <h2 className="text-lg font-bold text-slate-800">الشفتات المنشورة والمتقدمون</h2>
                   <Link to="/post-job" className="btn-primary !px-4 !py-2 !text-sm">
                     <Plus size={18} />
-                    نشر وظيفة جديدة
+                    طلب شفت جديد
                   </Link>
                 </div>
 
                 {businessJobs.length === 0 ? (
                   <div className="card p-10 text-center">
                     <Briefcase size={36} className="mx-auto text-slate-300 mb-3" />
-                    <p className="text-slate-500 font-bold mb-1">لم تنشر أي فرصة عمل بعد</p>
-                    <p className="text-xs text-slate-400 mb-4">انشر وظائفك الشاغرة (دوام كامل أو جزئي) واستقبل طلبات المتقدمين.</p>
+                    <p className="text-slate-500 font-bold mb-1">لم تنشر أي طلب شفت بعد</p>
+                    <p className="text-xs text-slate-400 mb-4">انشر احتياج مطعمك أو الكافيه في {DEFAULT_CITY} (باريستا، كاشير، طباخ، نادل) واستقبل المتقدمين فوراً.</p>
                     <Link to="/post-job" className="btn-primary">
                       <Plus size={18} />
-                      انشر أول وظيفة
+                      انشر أول شفت
                     </Link>
                   </div>
                 ) : (
@@ -913,7 +934,7 @@ export default function ProfilePage() {
                                 </span>
                               </div>
                               <p className="text-xs text-slate-500 mt-1">
-                                {job.city}{job.district ? ` - ${job.district}` : ''} • نُشر بتاريخ {new Date(job.created_at).toLocaleDateString('ar-EG')}
+                                {job.city || DEFAULT_CITY}{job.district ? ` - ${job.district}` : ''} • نُشر بتاريخ {new Date(job.created_at).toLocaleDateString('ar-YE')}
                               </p>
                             </div>
 
@@ -942,7 +963,7 @@ export default function ProfilePage() {
                                 type="button"
                                 onClick={() => handleDeleteJob(job.id)}
                                 className="rounded-xl bg-error-50 p-2 text-error-600 hover:bg-error-100"
-                                title="حذف الوظيفة"
+                                title="حذف الإعلان"
                               >
                                 <Trash2 size={15} />
                               </button>
@@ -957,19 +978,19 @@ export default function ProfilePage() {
             ) : (
               <div>
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-bold text-slate-800">طلبات التوظيف التي قدّمت عليها</h2>
+                  <h2 className="text-lg font-bold text-slate-800">طلبات الشفتات التي قدّمت عليها</h2>
                   <Link to="/jobs" className="btn-primary !px-4 !py-2 !text-sm">
                     <Briefcase size={16} />
-                    تصفح الوظائف
+                    تصفح الشفتات
                   </Link>
                 </div>
 
                 {myApplications.length === 0 ? (
                   <div className="card p-10 text-center">
                     <Briefcase size={36} className="mx-auto text-slate-300 mb-3" />
-                    <p className="text-slate-500 font-bold mb-4">لم تتقدم لأي وظيفة بعد</p>
+                    <p className="text-slate-500 font-bold mb-4">لم تتقدم لأي شفت بعد</p>
                     <Link to="/jobs" className="btn-primary">
-                      استكشف فرص العمل
+                      استكشف الشفتات المتاحة في {DEFAULT_CITY}
                     </Link>
                   </div>
                 ) : (
@@ -977,9 +998,9 @@ export default function ProfilePage() {
                     {myApplications.map((app) => (
                       <div key={app.id} className="card p-4 flex items-center justify-between gap-3">
                         <div>
-                          <p className="font-black text-slate-800">{app.job?.title || 'وظيفة'}</p>
+                          <p className="font-black text-slate-800">{app.job?.title || 'شفت'}</p>
                           <p className="text-xs text-slate-500 mt-0.5">
-                            {app.job?.business?.business_name || app.job?.business?.full_name || 'منشأة'} • {app.job?.city}
+                            {app.job?.business?.business_name || app.job?.business?.full_name || 'مطعم / كافيه'} • {app.job?.city || DEFAULT_CITY}{app.job?.district ? ` - ${app.job.district}` : ''}
                           </p>
                         </div>
                         <span
@@ -1010,18 +1031,18 @@ export default function ProfilePage() {
         {tab === 'services' && !isBusiness && (
           <div>
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-slate-800">خدماتي</h2>
+              <h2 className="text-lg font-bold text-slate-800">خبراتي وخدماتي</h2>
               <Link to="/add-skill" className="btn-primary !px-4 !py-2 !text-sm">
                 <Plus size={18} />
-                إضافة خدمة
+                إضافة خبرة / خدمة
               </Link>
             </div>
             {myListings.length === 0 ? (
               <div className="card p-8 text-center">
-                <p className="text-slate-400 mb-4">لم تنشر أي خدمة بعد</p>
+                <p className="text-slate-400 mb-4">لم تنشر أي خبرة أو خدمة بعد</p>
                 <Link to="/add-skill" className="btn-primary">
                   <Plus size={18} />
-                  أضف أول خدمة
+                  سجّل خبرتك الآن
                 </Link>
               </div>
             ) : (
@@ -1079,7 +1100,7 @@ export default function ProfilePage() {
                         ) : (
                           <>
                             <Edit3 size={14} />
-                            تعديل الخدمة
+                            تعديل
                           </>
                         )}
                       </button>
@@ -1087,7 +1108,7 @@ export default function ProfilePage() {
                         type="button"
                         onClick={() => handleDeleteListing(l.id)}
                         className="flex items-center justify-center rounded-xl bg-error-50 p-2 text-error-600 hover:bg-error-100 transition-colors"
-                        title="حذف الخدمة"
+                        title="حذف"
                       >
                         <Trash2 size={15} />
                       </button>
@@ -1158,12 +1179,12 @@ export default function ProfilePage() {
                           </div>
                           <div>
                             <p className="font-bold text-slate-800">{tx.description || getTxTypeLabel(tx.type)}</p>
-                            <p className="text-xs text-slate-500">{new Date(tx.created_at).toLocaleDateString('ar-EG', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
+                            <p className="text-xs text-slate-500">{new Date(tx.created_at).toLocaleDateString('ar-YE', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
                           </div>
                         </div>
                         <div className="text-left">
                           <p className={`font-black ${isPositive ? 'text-emerald-600' : 'text-slate-800'}`} dir="ltr">
-                            {isPositive ? '+' : '-'}{Number(tx.amount).toLocaleString('ar-EG')} ر.ي
+                            {isPositive ? '+' : '-'}{formatYER(Number(tx.amount))} ر.ي
                           </p>
                           <p className={`text-xs mt-0.5 ${isDone ? 'text-emerald-600' : tx.status === 'pending' ? 'text-accent-600' : 'text-rose-600'}`}>
                             {isDone ? 'مكتمل' : tx.status === 'pending' ? 'بانتظار التأكيد' : 'مرفوض'}
@@ -1317,7 +1338,7 @@ export default function ProfilePage() {
             {/* تعديل البيانات الشخصية أو بيانات المنشأة */}
             <div className="card p-6">
               <h2 className="text-lg font-bold text-slate-800 mb-4">
-                {isBusiness ? 'تعديل بيانات المنشأة' : 'تعديل الملف الشخصي وتفضيلات العمل'}
+                {isBusiness ? 'تعديل بيانات المطعم / الكافيه' : 'تعديل الملف الشخصي وتفضيلات الشفتات'}
               </h2>
               <div className="space-y-4">
                 <div className="flex items-center gap-4">
@@ -1338,7 +1359,7 @@ export default function ProfilePage() {
                 {isBusiness && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-slate-50 p-4 border border-slate-100">
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">اسم المنشأة / الشركة *</label>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">اسم المطعم أو الكافيه *</label>
                       <input
                         type="text"
                         value={editBusinessName}
@@ -1371,7 +1392,7 @@ export default function ProfilePage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-sm font-bold text-slate-700 mb-2">الهاتف</label>
+                    <label className="block text-sm font-bold text-slate-700 mb-2">رقم الهاتف / واتساب</label>
                     <div className="relative">
                       <Phone size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
                       <input type="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className="input-field !pr-10" dir="ltr" />
@@ -1380,12 +1401,38 @@ export default function ProfilePage() {
                   <div>
                     <label className="block text-sm font-bold text-slate-700 mb-2">المدينة</label>
                     <select value={editCity} onChange={(e) => setEditCity(e.target.value)} className="input-field">
-                      <option value="">اختر المدينة</option>
-                      {cities.map((c) => (
-                        <option key={c.id} value={c.name}>{c.name}</option>
-                      ))}
+                      <option value={DEFAULT_CITY}>{DEFAULT_CITY}</option>
                     </select>
                   </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm font-bold text-slate-700 mb-2">الحي / المنطقة في {DEFAULT_CITY}</label>
+                    <select
+                      value={editDistrict}
+                      onChange={(e) => setEditDistrict(e.target.value)}
+                      className="input-field"
+                    >
+                      <option value="">اختر الحي في {DEFAULT_CITY}</option>
+                      {ALL_SANAA_DISTRICTS.map((d) => (
+                        <option key={d} value={d}>حي {d}</option>
+                      ))}
+                      <option value="أخرى">حي آخر (اكتبه يدوياً)</option>
+                    </select>
+                  </div>
+                  {editDistrict === 'أخرى' && (
+                    <div>
+                      <label className="block text-sm font-bold text-slate-700 mb-2">اسم الحي في {DEFAULT_CITY}</label>
+                      <input
+                        type="text"
+                        value={editCustomDistrict}
+                        onChange={(e) => setEditCustomDistrict(e.target.value)}
+                        placeholder="اكتب اسم الحي..."
+                        className="input-field"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* حقول التوفر والبحث عن عمل للأفراد */}
@@ -1393,8 +1440,8 @@ export default function ProfilePage() {
                   <div className="rounded-2xl bg-slate-50 p-4 space-y-4 border border-slate-100">
                     <div className="flex items-center justify-between">
                       <div>
-                        <p className="text-sm font-bold text-slate-800">حالة التوفر للعمل الفوري</p>
-                        <p className="text-xs text-slate-500">يمنحك أولوية في الظهور بدليل الكفاءات وللعملاء</p>
+                        <p className="text-sm font-bold text-slate-800">حالة التوفر للشفتات الفورية</p>
+                        <p className="text-xs text-slate-500">يمنحك أولوية في الظهور للمطاعم والكافيهات في {DEFAULT_CITY}</p>
                       </div>
                       <button
                         type="button"
@@ -1413,8 +1460,8 @@ export default function ProfilePage() {
 
                     <div className="flex items-center justify-between pt-2 border-t border-slate-200/60">
                       <div>
-                        <p className="text-sm font-bold text-slate-800">البحث عن فرص عمل (توظيف)</p>
-                        <p className="text-xs text-slate-500">إظهار ملفك للمطاعم والكافيهات والشركات الباحثة عن موظفين</p>
+                        <p className="text-sm font-bold text-slate-800">البحث عن شفتات وعمل جزئي</p>
+                        <p className="text-xs text-slate-500">إظهار ملفك للمطاعم والكافيهات الباحثة عن موظفي شفتات</p>
                       </div>
                       <button
                         type="button"
@@ -1434,10 +1481,10 @@ export default function ProfilePage() {
                     {openToWork && (
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-2">
-                          الوظائف التي ترغب بالعمل بها:
+                          التخصصات التي ترغب بالعمل بها:
                         </label>
                         <div className="flex flex-wrap gap-2">
-                          {DESIRED_ROLE_OPTIONS.map((role) => {
+                          {HOSPITALITY_ROLES.map((role) => {
                             const selected = desiredRoles.includes(role);
                             return (
                               <button
@@ -1458,28 +1505,16 @@ export default function ProfilePage() {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1.5">الحي / المنطقة</label>
-                        <input
-                          type="text"
-                          value={editDistrict}
-                          onChange={(e) => setEditDistrict(e.target.value)}
-                          placeholder="مثال: حدة، التحرير، كريتر..."
-                          className="input-field !bg-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1.5">سنوات الخبرة</label>
-                        <input
-                          type="number"
-                          min="0"
-                          max="50"
-                          value={editExperienceYears}
-                          onChange={(e) => setEditExperienceYears(Number(e.target.value))}
-                          className="input-field !bg-white"
-                        />
-                      </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">سنوات الخبرة في الضيافة والمطاعم</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="50"
+                        value={editExperienceYears}
+                        onChange={(e) => setEditExperienceYears(Number(e.target.value))}
+                        className="input-field !bg-white"
+                      />
                     </div>
 
                     <div>
@@ -1489,12 +1524,12 @@ export default function ProfilePage() {
                       </label>
                       <div className="flex flex-wrap gap-2">
                         {SHIFT_OPTIONS.map((shift) => {
-                          const selected = availableShifts.includes(shift.id);
+                          const selected = availableShifts.includes(shift.value);
                           return (
                             <button
-                              key={shift.id}
+                              key={shift.value}
                               type="button"
-                              onClick={() => toggleShift(shift.id)}
+                              onClick={() => toggleShift(shift.value)}
                               className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
                                 selected
                                   ? 'bg-primary-600 text-white'
@@ -1512,9 +1547,9 @@ export default function ProfilePage() {
 
                 <div>
                   <label className="block text-sm font-bold text-slate-700 mb-2">
-                    {isBusiness ? 'نبذة عن المنشأة' : 'نبذة عنك'}
+                    {isBusiness ? 'نبذة عن المطعم / الكافيه وموقعه' : 'نبذة عن خبرتك'}
                   </label>
-                  <textarea value={editBio} onChange={(e) => setEditBio(e.target.value)} rows={3} className="input-field resize-none" placeholder={isBusiness ? 'اكتب تعريفاً مختصراً عن نشاط منشأتك...' : 'اكتب نبذة قصيرة عنك...'} />
+                  <textarea value={editBio} onChange={(e) => setEditBio(e.target.value)} rows={3} className="input-field resize-none" placeholder={isBusiness ? `اكتب تعريفاً مختصراً عن مطعمك أو الكافيه وفروعه في ${DEFAULT_CITY}...` : 'اكتب نبذة قصيرة عن خبرتك في المطاعم أو الكافيهات...'} />
                 </div>
 
                 {profileError && (
@@ -1554,7 +1589,7 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {/* نافذة استعراض المتقدمين لوظيفة المنشأة */}
+      {/* نافذة استعراض المتقدمين للشفت */}
       {selectedJobApplicants && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4"
@@ -1566,7 +1601,7 @@ export default function ProfilePage() {
           >
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h3 className="text-lg font-black text-slate-800">المتقدمون للوظيفة</h3>
+                <h3 className="text-lg font-black text-slate-800">المتقدمون للشفت</h3>
                 <p className="text-xs text-slate-500">{selectedJobApplicants.jobTitle}</p>
               </div>
               <button
@@ -1580,7 +1615,7 @@ export default function ProfilePage() {
 
             {selectedJobApplicants.list.length === 0 ? (
               <div className="py-10 text-center text-slate-400 text-sm">
-                لا يوجد متقدمون على هذه الوظيفة حتى الآن
+                لا يوجد متقدمون على هذا الشفت حتى الآن
               </div>
             ) : (
               <div className="space-y-3">
@@ -1593,7 +1628,7 @@ export default function ProfilePage() {
                           {app.applicant?.is_verified && <ShieldCheck size={15} className="text-blue-600" />}
                         </div>
                         <p className="text-xs text-slate-500">
-                          {app.applicant?.city || 'غير محدد'}
+                          {app.applicant?.city || DEFAULT_CITY}{app.applicant?.district ? ` - ${app.applicant.district}` : ''}
                           {(app.applicant?.experience_years ?? 0) > 0 ? ` • خبرة ${app.applicant.experience_years} سنوات` : ''}
                         </p>
                       </div>
@@ -1703,7 +1738,7 @@ export default function ProfilePage() {
               </div>
 
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-1.5">اسم الخدمة *</label>
+                <label className="block text-sm font-bold text-slate-700 mb-1.5">اسم الخدمة / التخصص *</label>
                 {availableEditServices.length > 0 ? (
                   <select
                     value={editServiceName}
@@ -1738,16 +1773,13 @@ export default function ProfilePage() {
                   required
                   className="input-field"
                 >
-                  <option value="">اختر المدينة</option>
-                  {cities.map((c) => (
-                    <option key={c.id} value={c.name}>{c.name}</option>
-                  ))}
+                  <option value={DEFAULT_CITY}>{DEFAULT_CITY}</option>
                 </select>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-1.5">السعر (ر.ي) *</label>
+                  <label className="block text-sm font-bold text-slate-700 mb-1.5">الأجر / السعر (ر.ي) *</label>
                   <input
                     type="number"
                     value={editPrice}
@@ -1763,7 +1795,7 @@ export default function ProfilePage() {
                     type="text"
                     value={editExperience}
                     onChange={(e) => setEditExperience(e.target.value)}
-                    placeholder="مثال: 5 سنوات"
+                    placeholder="مثال: 3 سنوات"
                     className="input-field"
                   />
                 </div>
@@ -1775,7 +1807,7 @@ export default function ProfilePage() {
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
                   rows={4}
-                  placeholder="اشرح خدمتك بالتفصيل..."
+                  placeholder="اشرح خبرتك بالتفصيل..."
                   className="input-field resize-none"
                 />
               </div>

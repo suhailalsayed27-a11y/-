@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
+import { DEFAULT_CITY } from '@/types';
 import type { Category, City, ServiceCatalogItem } from '@/types';
 
 interface StaticCache {
@@ -9,9 +10,15 @@ interface StaticCache {
   loaded: boolean;
 }
 
+const DEFAULT_SANAA_CITY: City = {
+  id: 'sanaa',
+  name: DEFAULT_CITY,
+  sort_order: 1,
+} as City;
+
 let memoryCache: StaticCache = {
   categories: [],
-  cities: [],
+  cities: [DEFAULT_SANAA_CITY],
   services: [],
   loaded: false,
 };
@@ -34,22 +41,27 @@ async function fetchStaticData(force = false): Promise<StaticCache> {
   }
 
   inflightPromise = (async () => {
-    const [catRes, cityRes, svcRes] = await Promise.all([
-      supabase.from('categories').select('*').order('sort_order'),
-      supabase.from('cities').select('*').order('sort_order'),
-      supabase.from('services_catalog').select('*').order('sort_order'),
-    ]);
+    try {
+      const [catRes, cityRes, svcRes] = await Promise.all([
+        supabase.from('categories').select('*').order('sort_order'),
+        supabase.from('cities').select('*').eq('name', DEFAULT_CITY).order('sort_order'),
+        supabase.from('services_catalog').select('*').order('sort_order'),
+      ]);
 
-    memoryCache = {
-      categories: (catRes.data as Category[]) || memoryCache.categories,
-      cities: (cityRes.data as City[]) || memoryCache.cities,
-      services: (svcRes.data as ServiceCatalogItem[]) || memoryCache.services,
-      loaded: true,
-    };
+      const fetchedCities = (cityRes.data as City[]) || [];
 
-    inflightPromise = null;
-    notifyListeners();
-    return memoryCache;
+      memoryCache = {
+        categories: (catRes.data as Category[]) || memoryCache.categories,
+        cities: fetchedCities.length > 0 ? fetchedCities : [DEFAULT_SANAA_CITY],
+        services: (svcRes.data as ServiceCatalogItem[]) || memoryCache.services,
+        loaded: true,
+      };
+
+      notifyListeners();
+      return memoryCache;
+    } finally {
+      inflightPromise = null;
+    }
   })();
 
   return inflightPromise;

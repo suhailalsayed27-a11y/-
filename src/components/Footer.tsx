@@ -11,7 +11,7 @@ export default function Footer() {
 
   return (
     <footer className="border-t border-slate-200 bg-slate-900 text-slate-300">
-      <div className="mx-auto max-w-6xl px-4 py-12">
+      <div className="mx-auto max-w-6xl px-4 pt-12 pb-24 md:pb-12">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
           {/* Brand */}
           <div>
@@ -19,7 +19,7 @@ export default function Footer() {
               <Logo size="md" />
             </div>
             <p className="text-sm text-slate-400 leading-relaxed max-w-xs">
-              منصة تربط أصحاب المهارات بالعملاء. اعرض مهارتك وابحث عن الخدمة التي تحتاجها في صنعاء وعدن.
+              منصة مِهرة لربط المطاعم والكافيهات في صنعاء بأفضل كوادر الضيافة والشفتات والدوام الجزئي الفوري (باريستا، كاشير، طباخ، نادل).
             </p>
           </div>
 
@@ -28,9 +28,10 @@ export default function Footer() {
             <h4 className="font-bold text-white mb-4">روابط سريعة</h4>
             <ul className="space-y-2 text-sm">
               <li><Link to="/" className="hover:text-primary-400 transition-colors">الرئيسية</Link></li>
-              <li><Link to="/services" className="hover:text-primary-400 transition-colors">الخدمات</Link></li>
-              <li><Link to="/add-skill" className="hover:text-primary-400 transition-colors">أضف مهارتك</Link></li>
-              <li><Link to="/auth/signin" className="hover:text-primary-400 transition-colors">تسجيل الدخول</Link></li>
+              <li><Link to="/jobs" className="hover:text-primary-400 transition-colors">سوق الشفتات</Link></li>
+              <li><Link to="/talents" className="hover:text-primary-400 transition-colors">كوادر الضيافة</Link></li>
+              <li><Link to="/services" className="hover:text-primary-400 transition-colors">الخبرات والخدمات</Link></li>
+              <li><Link to="/add-skill" className="hover:text-primary-400 transition-colors">سجّل خبرتك</Link></li>
             </ul>
           </div>
 
@@ -48,15 +49,15 @@ export default function Footer() {
               </li>
               <li className="flex items-center gap-2">
                 <MapPin size={16} className="text-primary-400" />
-                <span>صنعاء، عدن - اليمن</span>
+                <span>صنعاء - اليمن</span>
               </li>
             </ul>
           </div>
         </div>
 
         <div className="mt-8 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-sm text-slate-400">
-          <p>© 2026 مَهَرَة. جميع الحقوق محفوظة.</p>
-          <p>صُنع بكل فخر في اليمن</p>
+          <p>© 2026 مِهرة. جميع الحقوق محفوظة.</p>
+          <p>منصة الشفتات والضيافة في صنعاء</p>
         </div>
       </div>
     </footer>

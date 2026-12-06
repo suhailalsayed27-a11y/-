@@ -1,6 +1,8 @@
 export type AccountType = 'individual' | 'business' | 'provider' | 'client' | 'both';
 export type ProviderStatus = 'pending' | 'approved' | 'rejected';
 export type ListingStatus = 'pending' | 'published' | 'hidden' | 'rejected';
+export type ShiftType = 'morning' | 'evening' | 'full_day' | 'urgent';
+
 export type OrderStatus =
   | 'new'
   | 'pending_payment'
@@ -58,6 +60,7 @@ export interface Profile {
   bio: string | null;
   skills: string[];
   desired_roles?: string[] | null;
+  available_shifts?: ShiftType[] | string[] | null;
   open_to_work?: boolean;
   is_available_now?: boolean;
   experience_years?: number | null;
@@ -107,6 +110,8 @@ export interface Listing {
   price: number;
   experience: string | null;
   city: string;
+  district?: string | null;
+  shift_type?: ShiftType | string | null;
   status: ListingStatus;
   featured: boolean;
   rating: number;
@@ -239,21 +244,70 @@ export interface HomepageSettings {
   updated_at: string;
 }
 
+// الثوابت الجغرافية والتشغيلية الخاصة بمنصة «مِهرة» - صنعاء
+export const DEFAULT_CITY = 'صنعاء';
+
+export const SANAA_DISTRICTS: readonly string[] = [
+  'حدة',
+  'السبعين',
+  'التحرير',
+  'الصافية',
+  'شعوب',
+  'معين',
+  'الوحدة',
+  'الثورة',
+  'آزال',
+  'بني الحارث',
+  'صنعاء القديمة',
+  'الستين',
+  'الزبيري',
+  'عصر',
+  'شميلة',
+] as const;
+
+export const SHIFT_OPTIONS: { value: ShiftType; label: string; timeHint: string }[] = [
+  { value: 'morning', label: 'فترة صباحية', timeHint: '8:00 ص – 4:00 م' },
+  { value: 'evening', label: 'فترة مسائية', timeHint: '4:00 م – 12:00 ص' },
+  { value: 'full_day', label: 'دوام كامل', timeHint: 'شفت مزدوج' },
+  { value: 'urgent', label: 'تغطية طارئة / فوري', timeHint: 'خلال ساعات' },
+];
+
+export const HOSPITALITY_ROLES: readonly string[] = [
+  'باريستا (Barista)',
+  'كاشير ونقاط بيع',
+  'طباخ / شيف',
+  'مساعد مطبخ',
+  'نادل / ويتر (Waiter)',
+  'مشرف صالة',
+  'تنظيم ونظافة مطاعم',
+  'توصيل طلبات',
+] as const;
+
 // Static data used for rendering before DB loads
 export const CATEGORY_ICONS: Record<string, string> = {
+  'باريستا ومشروبات': 'Coffee',
+  'المطبخ والطهي': 'ChefHat',
+  'الضيافة وخدمة الصالة': 'UtensilsCrossed',
+  'الكاشير والاستقبال': 'Calculator',
+  'التجهيز والنظافة': 'Sparkles',
+  'المطاعم والضيافة': 'UtensilsCrossed',
   'التقنية والرقمية': 'Laptop',
   'الأعمال والإدارة': 'Briefcase',
-  'المطاعم والضيافة': 'UtensilsCrossed',
   'الجمال والعناية': 'Sparkles',
 };
 
 export const CATEGORY_COLORS: Record<string, { bg: string; text: string; gradient: string }> = {
+  'باريستا ومشروبات': { bg: 'bg-amber-50', text: 'text-amber-800', gradient: 'from-amber-600 to-amber-700' },
+  'المطبخ والطهي': { bg: 'bg-orange-50', text: 'text-orange-700', gradient: 'from-orange-500 to-red-600' },
+  'الضيافة وخدمة الصالة': { bg: 'bg-emerald-50', text: 'text-emerald-700', gradient: 'from-emerald-500 to-teal-600' },
+  'الكاشير والاستقبال': { bg: 'bg-blue-50', text: 'text-blue-700', gradient: 'from-blue-500 to-indigo-600' },
+  'التجهيز والنظافة': { bg: 'bg-cyan-50', text: 'text-cyan-700', gradient: 'from-cyan-500 to-sky-600' },
+  'المطاعم والضيافة': { bg: 'bg-orange-50', text: 'text-orange-700', gradient: 'from-orange-500 to-orange-600' },
   'التقنية والرقمية': { bg: 'bg-blue-50', text: 'text-blue-700', gradient: 'from-blue-500 to-blue-600' },
   'الأعمال والإدارة': { bg: 'bg-amber-50', text: 'text-amber-700', gradient: 'from-amber-500 to-amber-600' },
-  'المطاعم والضيافة': { bg: 'bg-orange-50', text: 'text-orange-700', gradient: 'from-orange-500 to-orange-600' },
   'الجمال والعناية': { bg: 'bg-pink-50', text: 'text-pink-700', gradient: 'from-pink-500 to-pink-600' },
 };
 
 export function getCategoryColor(name: string) {
-  return CATEGORY_COLORS[name] || { bg: 'bg-slate-50', text: 'text-slate-700', gradient: 'from-slate-500 to-slate-600' };
+  return CATEGORY_COLORS[name] || { bg: 'bg-orange-50', text: 'text-orange-700', gradient: 'from-orange-500 to-amber-600' };
 }

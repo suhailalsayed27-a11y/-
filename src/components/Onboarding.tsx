@@ -1,26 +1,26 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Sparkles, Plus, Search, ArrowLeft } from 'lucide-react';
+import { Sparkles, Briefcase, Users, ArrowLeft, MapPin } from 'lucide-react';
 import Logo from './Logo';
 
 const slides = [
   {
     icon: Sparkles,
-    title: 'مرحبًا بك في مَهَرَة',
-    description: 'منصة تربط أصحاب المهارات بالعملاء.',
-    color: 'from-primary-500 to-primary-700',
+    title: 'مرحباً بكم في مِهرة',
+    description: 'منصة الشفتات والأعمال الجزئية للمطاعم والكافيهات في صنعاء.',
+    color: 'from-primary-600 to-primary-800',
   },
   {
-    icon: Plus,
-    title: 'اعرض مهارتك',
-    description: 'أضف خدمتك ودع العملاء يكتشفون ما تستطيع تقديمه.',
-    color: 'from-accent-400 to-accent-600',
+    icon: Briefcase,
+    title: 'للمطاعم والكافيهات في صنعاء',
+    description: 'اطلب باريستا، كاشير، طباخ أو نادل بنظام الشفتات والدوام الجزئي وحدد الحي والتاريخ بكل سهولة.',
+    color: 'from-amber-500 to-amber-600',
   },
   {
-    icon: Search,
-    title: 'اعثر على الخدمة التي تحتاجها',
-    description: 'ابحث عن مقدم الخدمة المناسب وتواصل معه بسهولة.',
-    color: 'from-blue-500 to-blue-700',
+    icon: Users,
+    title: 'للكوادر والباحثين عن عمل مرن',
+    description: 'تصفح الشفتات المتاحة في أحياء صنعاء، سجّل خبرتك في الضيافة، وقدّم بضغطة زر.',
+    color: 'from-accent-500 to-accent-700',
   },
 ];
 
@@ -43,7 +43,7 @@ export default function Onboarding({ onComplete }: { onComplete?: () => void }) 
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-white">
-      {/* Skip */}
+      {/* زر التخطي */}
       <button
         onClick={finish}
         className="absolute top-6 left-6 z-10 text-sm font-bold text-slate-400 transition-colors hover:text-slate-600"
@@ -51,18 +51,17 @@ export default function Onboarding({ onComplete }: { onComplete?: () => void }) 
         تخطي
       </button>
 
-      {/* Content */}
+      {/* المحتوى */}
       <div className="flex flex-1 flex-col items-center justify-center px-8">
         {step === 0 ? (
           <div className="mb-8 flex flex-col items-center">
-            <div className="flex h-52 w-64 items-center justify-center overflow-hidden rounded-[2.5rem] bg-[#f5f2e9] shadow-2xl shadow-primary-900/10 ring-1 ring-primary-100">
-              <img
-                src="/مهرة1.png"
-                alt="شعار مَهَرَة الأزرق"
-                className="h-full w-full object-cover"
-              />
+            <div className="flex h-48 w-64 flex-col items-center justify-center gap-3 overflow-hidden rounded-[2.5rem] bg-gradient-to-br from-primary-50 via-white to-amber-50/60 p-6 shadow-2xl shadow-primary-900/10 ring-1 ring-primary-100">
+              <Logo size="lg" />
+              <span className="inline-flex items-center gap-1 rounded-full bg-primary-100/80 px-3 py-1 text-xs font-bold text-primary-800">
+                <MapPin size={13} />
+                صنعاء • اليمن
+              </span>
             </div>
-            
           </div>
         ) : (
           <div className={`relative mb-8 flex h-48 w-48 items-center justify-center rounded-[2.5rem] bg-gradient-to-br ${slide.color} shadow-2xl`}>
@@ -72,11 +71,15 @@ export default function Onboarding({ onComplete }: { onComplete?: () => void }) 
           </div>
         )}
 
-        <h2 className="text-2xl font-black text-slate-800 text-center mb-3">{step === 0 ? 'مرحبًا بكم في مَهَرَة' : slide.title}</h2>
-        <p className="text-center text-slate-500 text-lg max-w-xs leading-relaxed">{slide.description}</p>
+        <h2 className="text-2xl font-black text-slate-800 text-center mb-3">
+          {slide.title}
+        </h2>
+        <p className="text-center text-slate-500 text-base sm:text-lg max-w-sm leading-relaxed">
+          {slide.description}
+        </p>
       </div>
 
-      {/* Dots */}
+      {/* مؤشرات الشرائح */}
       <div className="flex items-center justify-center gap-2 pb-8">
         {slides.map((_, i) => (
           <div
@@ -88,7 +91,7 @@ export default function Onboarding({ onComplete }: { onComplete?: () => void }) 
         ))}
       </div>
 
-      {/* Actions */}
+      {/* أزرار التنقل */}
       <div className="px-8 pb-10 flex items-center gap-3 max-w-md mx-auto w-full">
         {step > 0 && (
           <button
@@ -105,7 +108,7 @@ export default function Onboarding({ onComplete }: { onComplete?: () => void }) 
           {isLast ? (
             <span className="flex items-center gap-2">
               <Logo size="sm" showText={false} className="!gap-0" />
-              ابدأ الآن
+              ابدأ الآن في صنعاء
             </span>
           ) : (
             'التالي'

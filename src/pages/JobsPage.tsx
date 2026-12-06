@@ -1,12 +1,13 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Briefcase, Search, MapPin, Building2, Clock, Plus,
-  CheckCircle2, Loader2, AlertCircle, ChevronDown, ChevronUp
+  CheckCircle2, Loader2, AlertCircle, ChevronDown, ChevronUp, Calendar
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { useStaticData } from '@/hooks/useStaticData';
 import { useAuth } from '@/contexts/AuthContext';
+import { DEFAULT_CITY, SANAA_DISTRICTS } from '@/types';
+import { formatYER } from '@/lib/commission';
 
 interface JobItem {
   id: string;
@@ -14,6 +15,9 @@ interface JobItem {
   description: string;
   job_type: string;
   city: string;
+  district?: string | null;
+  address?: string | null;
+  shift_dates?: string[] | null;
   business_id?: string;
   salary_min?: number | null;
   salary_max?: number | null;
@@ -24,22 +28,52 @@ interface JobItem {
   };
 }
 
+const ALL_SANAA_DISTRICTS = Array.from(
+  new Set([
+    ...SANAA_DISTRICTS,
+    'شارع تعز',
+    'الستين الجنوبي',
+    'الستين الشمالي',
+    'الحصبة',
+    'بيت بوس',
+    'دار سلم',
+    'مذبح',
+    'شملان',
+    'التلفزيون',
+    'الجراف',
+    'باب اليمن',
+  ])
+);
+
 const JOB_TYPES: Record<string, string> = {
   all: 'الكل',
+  shift: 'نظام ورديات / شفت',
   part_time: 'دوام جزئي (Part-Time)',
+  temporary: 'تغطية طارئة / مؤقت',
   full_time: 'دوام كامل',
-  shift: 'نظام ورديات',
-  temporary: 'عمل مؤقت',
 };
+
+function formatShiftDate(dateStr: string) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    const parsed = new Date(`${dateStr}T00:00:00`);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleDateString('ar-YE', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+      });
+    }
+  }
+  return dateStr;
+}
 
 export default function JobsPage() {
   const navigate = useNavigate();
-  const { cities } = useStaticData();
   const { profile } = useAuth();
   const [jobs, setJobs] = useState<JobItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [city, setCity] = useState('');
+  const [district, setDistrict] = useState('');
   const [jobType, setJobType] = useState('all');
   const [appliedIds, setAppliedIds] = useState<string[]>([]);
   const [applyingId, setApplyingId] = useState<string | null>(null);
@@ -47,6 +81,7 @@ export default function JobsPage() {
   const [expandedIds, setExpandedIds] = useState<string[]>([]);
 
   const isBusiness = (profile?.account_type as string) === 'business';
+  const canPostJob = isBusiness || Boolean(profile?.is_admin);
 
   const fetchJobs = useCallback(async () => {
     setLoading(true);
@@ -54,11 +89,12 @@ export default function JobsPage() {
       .from('jobs')
       .select('*')
       .eq('status', 'published')
+      .eq('city', DEFAULT_CITY)
       .order('created_at', { ascending: false });
 
     const rawJobs = (data as unknown as JobItem[]) || [];
 
-    // جلب بيانات المنشآت العامة من public_profiles
+    // جلب بيانات المطاعم والكافيهات العامة من public_profiles
     const businessIds = Array.from(
       new Set(rawJobs.map((j) => j.business_id).filter((v): v is string => Boolean(v)))
     );
@@ -132,7 +168,7 @@ export default function JobsPage() {
     } else if (error.code === '23505') {
       setAppliedIds((prev) => (prev.includes(jobId) ? prev : [...prev, jobId]));
     } else if (error.code === '42501') {
-      setApplyError('التقديم على الوظائف متاح لحسابات الأفراد فقط.');
+      setApplyError('التقديم على الشفتات متاح لحسابات الأفراد وكوادر الضيافة فقط.');
     } else {
       setApplyError('تعذر إرسال طلب التقديم: ' + error.message);
     }
@@ -144,37 +180,47 @@ export default function JobsPage() {
     );
   };
 
-  const filtered = jobs.filter((j) => {
-    const matchCity = !city || j.city === city;
-    const matchType = jobType === 'all' || j.job_type === jobType;
-    const q = search.trim().toLowerCase();
-    const companyName = (j.business?.business_name || j.business?.full_name || '').toLowerCase();
-    const matchQ =
-      !q ||
-      j.title.toLowerCase().includes(q) ||
-      (j.description || '').toLowerCase().includes(q) ||
-      companyName.includes(q);
-    return matchCity && matchType && matchQ;
-  });
+  const filtered = useMemo(() => {
+    return jobs.filter((j) => {
+      const matchDistrict = !district || (j.district || '').includes(district);
+      const matchType = jobType === 'all' || j.job_type === jobType;
+      const q = search.trim().toLowerCase();
+      const companyName = (j.business?.business_name || j.business?.full_name || '').toLowerCase();
+      const locationText = `${j.district || ''} ${j.address || ''}`.toLowerCase();
+      const matchQ =
+        !q ||
+        j.title.toLowerCase().includes(q) ||
+        (j.description || '').toLowerCase().includes(q) ||
+        companyName.includes(q) ||
+        locationText.includes(q);
+      return matchDistrict && matchType && matchQ;
+    });
+  }, [jobs, district, jobType, search]);
 
   return (
     <div className="min-h-screen bg-slate-50 pb-24 md:pb-12">
       <div className="mx-auto max-w-5xl px-4 py-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div>
-            <h1 className="text-2xl font-black text-slate-900">سوق فرص العمل</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-black text-slate-900">سوق الشفتات والعمل الجزئي</h1>
+              <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-bold text-primary-700">
+                <MapPin size={12} />
+                {DEFAULT_CITY}
+              </span>
+            </div>
             <p className="text-sm text-slate-500 mt-1">
-              وظائف دوام كامل وجزئي لدى المطاعم، الكافيهات، والشركات
+              شفتات وفرص عمل مرنة لدى المطاعم والكافيهات في أحياء {DEFAULT_CITY}
             </p>
           </div>
           <div className="flex items-center gap-2">
             <Link to="/talents" className="btn-ghost !bg-white border border-slate-200 !text-slate-700 !px-4 !py-2.5 !text-sm font-bold">
-              دليل الكفاءات
+              كوادر الضيافة
             </Link>
-            {isBusiness && (
+            {canPostJob && (
               <Link to="/post-job" className="btn-accent !px-4 !py-2.5 !text-sm">
                 <Plus size={17} />
-                نشر وظيفة
+                طلب شفت جديد
               </Link>
             )}
           </div>
@@ -200,14 +246,14 @@ export default function JobsPage() {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="ابحث عن وظيفة أو منشأة: باريستا، كاشير، طباخ..."
+                placeholder={`ابحث عن شفت، حي، أو مطعم/كافيه في ${DEFAULT_CITY}: باريستا، حدة، كاشير، طباخ...`}
                 className="input-field !pr-11"
               />
             </div>
-            <select value={city} onChange={(e) => setCity(e.target.value)} className="input-field">
-              <option value="">كل المدن</option>
-              {cities.map((c) => (
-                <option key={c.id} value={c.name}>{c.name}</option>
+            <select value={district} onChange={(e) => setDistrict(e.target.value)} className="input-field">
+              <option value="">كل أحياء {DEFAULT_CITY}</option>
+              {ALL_SANAA_DISTRICTS.map((d) => (
+                <option key={d} value={d}>حي {d}</option>
               ))}
             </select>
           </div>
@@ -237,7 +283,7 @@ export default function JobsPage() {
         ) : filtered.length === 0 ? (
           <div className="rounded-2xl bg-white p-12 text-center border border-slate-200/80">
             <Briefcase size={40} className="mx-auto text-slate-300 mb-3" />
-            <p className="font-bold text-slate-600">لا توجد وظائف مطابقة حالياً</p>
+            <p className="font-bold text-slate-600">لا توجد شفتات مطابقة في {DEFAULT_CITY} حالياً</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -245,6 +291,7 @@ export default function JobsPage() {
               const applied = appliedIds.includes(job.id);
               const isExpanded = expandedIds.includes(job.id);
               const hasLongDescription = (job.description || '').length > 110;
+              const shiftDates = Array.isArray(job.shift_dates) ? job.shift_dates.filter(Boolean) : [];
 
               return (
                 <div key={job.id} className="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between">
@@ -257,7 +304,7 @@ export default function JobsPage() {
                         <div>
                           <h3 className="font-black text-slate-900">{job.title}</h3>
                           <p className="text-xs font-bold text-slate-500">
-                            {job.business?.business_name || job.business?.full_name || 'منشأة تجارية'}
+                            {job.business?.business_name || job.business?.full_name || 'مطعم / كافيه'}
                           </p>
                         </div>
                       </div>
@@ -287,17 +334,47 @@ export default function JobsPage() {
                         )}
                       </button>
                     )}
+
+                    {/* عرض الموقع التفصيلي (الحي والعنوان في صنعاء) */}
+                    {(job.district || job.address) && (
+                      <div className="mb-2.5 flex items-start gap-1.5 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                        <MapPin size={14} className="text-primary-600 shrink-0 mt-0.5" />
+                        <span>
+                          <span className="font-bold text-slate-800">{job.city || DEFAULT_CITY}</span>
+                          {job.district ? ` - حي ${job.district}` : ''}
+                          {job.address ? ` (${job.address})` : ''}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* عرض أيام / تواريخ الشفت المحددة */}
+                    {shiftDates.length > 0 && (
+                      <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500">
+                          <Calendar size={13} className="text-amber-600" />
+                          أيام الشفت:
+                        </span>
+                        {shiftDates.map((d) => (
+                          <span
+                            key={d}
+                            className="rounded-lg bg-amber-50 border border-amber-200/70 px-2 py-0.5 text-[11px] font-bold text-amber-800"
+                          >
+                            {formatShiftDate(d)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 text-xs text-slate-500">
                       <span className="flex items-center gap-1 font-medium">
                         <MapPin size={14} className="text-primary-500" />
-                        {job.city}
+                        {job.city || DEFAULT_CITY}{job.district ? ` - ${job.district}` : ''}
                       </span>
                       {job.salary_min && (
                         <span className="font-black text-emerald-700">
-                          {job.salary_min.toLocaleString()} ر.ي
+                          {formatYER(job.salary_min)} ر.ي
                         </span>
                       )}
                     </div>

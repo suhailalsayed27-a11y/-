@@ -37,14 +37,14 @@ type Withdrawal = {
 const transactionLabels: Record<string, string> = {
   deposit: 'إيداع مستحقات / رصيد',
   withdrawal: 'دفع / سحب رصيد',
-  PAYMENT: 'دفع خدمة',
-  COMMISSION: 'عمولة مَهَرَة',
-  EARNING: 'مستحقات خدمة',
+  PAYMENT: 'دفع أجر شفت / خدمة',
+  COMMISSION: 'عمولة مِهرة',
+  EARNING: 'مستحقات شفت / خدمة',
   PAYOUT: 'طلب سحب',
-  REFUND: 'استرداد',
-  HOLD: 'مبلغ معلّق',
-  RELEASE: 'تحرير مبلغ معلّق',
-  DISPUTE_HOLD: 'مبلغ قيد النزاع',
+  REFUND: 'استرداد مبلغ',
+  HOLD: 'مبلغ محجوز بالضمان',
+  RELEASE: 'تحرير مستحقات الشفت',
+  DISPUTE_HOLD: 'مبلغ قيد مراجعة النزاع',
   ADJUSTMENT: 'تسوية إدارية',
 };
 
@@ -144,14 +144,14 @@ export default function WalletPage() {
     <div className="pb-20 md:pb-8" dir="rtl">
       <div className="mx-auto max-w-4xl px-4 py-6">
         <Link to="/profile" className="mb-4 inline-flex items-center gap-1 text-sm font-bold text-slate-500 hover:text-primary-600">
-          <ArrowRight size={16} /> العودة إلى الحساب
+          <ArrowRight size={16} /> العودة إلى الملف الشخصي
         </Link>
 
         <div className="mb-6 flex items-start justify-between gap-4">
           <div>
-            <p className="mb-1 text-sm font-bold text-primary-600">الحساب المالي</p>
-            <h1 className="text-2xl font-black text-slate-800">محفظتي</h1>
-            <p className="mt-1 text-sm text-slate-500">رصيدك داخل مَهَرَة، منفصل عن أي تحويل خارجي.</p>
+            <p className="mb-1 text-sm font-bold text-primary-600">الحساب المالي • صنعاء</p>
+            <h1 className="text-2xl font-black text-slate-800">محفظتي في مِهرة</h1>
+            <p className="mt-1 text-sm text-slate-500">رصيدك لحجز الشفتات واستلام مستحقات الضيافة داخل مِهرة بأمان.</p>
           </div>
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary-100 text-primary-700">
             <WalletIcon size={24} />
@@ -166,23 +166,23 @@ export default function WalletPage() {
           <>
             <div className="mb-6 rounded-3xl bg-gradient-to-br from-primary-700 to-primary-900 p-6 text-white shadow-lg shadow-primary-900/15">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-sm text-white/70">الرصيد المتاح للسحب</span>
+                <span className="text-sm text-white/70">الرصيد المتاح</span>
                 <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold">{currency}</span>
               </div>
               <p className="mt-3 text-3xl font-black">{amount(wallet?.available_balance)}</p>
               <div className="mt-6 flex items-center justify-between gap-3 border-t border-white/10 pt-4 text-xs text-white/70">
-                <span>المعلّق: {amount(wallet?.pending_balance)}</span>
+                <span>المحجوز بالضمان: {amount(wallet?.pending_balance)}</span>
                 <span>المسحوب: {amount(wallet?.total_withdrawn)}</span>
               </div>
             </div>
 
             <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
               <div className="card p-4">
-                <p className="text-xs text-slate-400">إجمالي الأرباح</p>
+                <p className="text-xs text-slate-400">إجمالي مستحقات الشفتات</p>
                 <p className="mt-2 text-lg font-black text-success-600">{amount(wallet?.total_earnings)}</p>
               </div>
               <div className="card p-4">
-                <p className="text-xs text-slate-400">المبالغ المعلقة</p>
+                <p className="text-xs text-slate-400">المبالغ المعلقة بالضمان</p>
                 <p className="mt-2 text-lg font-black text-orange-600">{amount(wallet?.pending_balance)}</p>
               </div>
               <div className="card p-4">
@@ -190,7 +190,7 @@ export default function WalletPage() {
                 <p className="mt-2 text-lg font-black text-primary-600">{amount(wallet?.total_paid)}</p>
               </div>
               <div className="card p-4">
-                <p className="text-xs text-slate-400">عمولات مَهَرَة</p>
+                <p className="text-xs text-slate-400">رسوم مِهرة</p>
                 <p className="mt-2 text-lg font-black text-slate-700">{amount(wallet?.total_fees)}</p>
               </div>
             </div>
@@ -199,9 +199,9 @@ export default function WalletPage() {
               <div className="flex items-start gap-3">
                 <LockKeyhole size={20} className="mt-0.5 shrink-0 text-orange-600" />
                 <div>
-                  <h2 className="font-bold text-orange-800">السحب الإلكتروني قريبًا</h2>
+                  <h2 className="font-bold text-orange-800">السحب الإلكتروني قريباً</h2>
                   <p className="mt-1 text-sm leading-relaxed text-orange-700">
-                    سيظهر زر السحب بعد ربط مزود دفع موثوق وتفعيل وسيلة استلام. لن يتم تنفيذ أي تحويل حقيقي من هذه الصفحة حاليًا.
+                    سيتم تفعيل السحب الفوري عبر المحافظ الإلكترونية المعتمدة في صنعاء فور إتمام الربط التقني. لن يتم تنفيذ أي تحويل خارجي من هذه الصفحة حالياً.
                   </p>
                 </div>
               </div>
@@ -216,19 +216,19 @@ export default function WalletPage() {
             <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-5">
               <div className="mb-4 flex items-center justify-between gap-3">
                 <div>
-                  <h2 className="font-bold text-slate-800">طرق استلام الأموال</h2>
-                  <p className="mt-1 text-xs text-slate-400">أضف جيب أو حسابًا بنكيًا بعد تفعيل التكامل.</p>
+                  <h2 className="font-bold text-slate-800">قنوات استلام المستحقات في صنعاء</h2>
+                  <p className="mt-1 text-xs text-slate-400">اربط محفظة جيب أو حسابك البنكي فور تفعيل التكامل.</p>
                 </div>
                 <LockKeyhole size={18} className="text-slate-400" />
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-xl border border-dashed border-slate-200 p-4">
-                  <p className="font-bold text-slate-700">جيب</p>
-                  <p className="mt-1 text-xs text-slate-400">قريبًا بعد توفير API الرسمي</p>
+                  <p className="font-bold text-slate-700">محفظة جيب (Jaib)</p>
+                  <p className="mt-1 text-xs text-slate-400">قريباً بعد تفعيل الربط الرسمي</p>
                 </div>
                 <div className="rounded-xl border border-dashed border-slate-200 p-4">
-                  <p className="font-bold text-slate-700">حساب بنكي</p>
-                  <p className="mt-1 text-xs text-slate-400">قريبًا حسب سياسة مَهَرَة</p>
+                  <p className="font-bold text-slate-700">حساب بنكي / محفظة محلية</p>
+                  <p className="mt-1 text-xs text-slate-400">قريباً حسب سياسة مِهرة</p>
                 </div>
               </div>
             </div>
@@ -242,7 +242,7 @@ export default function WalletPage() {
                       <div>
                         <p className="font-bold text-slate-700">{withdrawal.provider || 'مزود غير محدد'}</p>
                         <p className="text-xs text-slate-400">
-                          {new Date(withdrawal.created_at).toLocaleDateString('ar-EG')}
+                          {new Date(withdrawal.created_at).toLocaleDateString('ar-YE')}
                         </p>
                       </div>
                       <div className="text-left">
@@ -260,7 +260,7 @@ export default function WalletPage() {
             <div className="card overflow-hidden">
               <div className="flex items-center gap-2 border-b border-slate-100 px-5 py-4">
                 <History size={19} className="text-primary-600" />
-                <h2 className="font-bold text-slate-800">سجل العمليات</h2>
+                <h2 className="font-bold text-slate-800">سجل العمليات المالية</h2>
               </div>
               {transactions.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 px-5 py-12 text-center text-slate-400">
@@ -288,7 +288,7 @@ export default function WalletPage() {
                             )}
                           </div>
                           <p className="mt-1 text-xs text-slate-400">
-                            {transaction.description || 'عملية مالية'} · {new Date(transaction.created_at).toLocaleDateString('ar-EG')}
+                            {transaction.description || 'عملية مالية في مِهرة'} · {new Date(transaction.created_at).toLocaleDateString('ar-YE')}
                           </p>
                         </div>
                         <span

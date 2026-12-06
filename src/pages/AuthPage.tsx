@@ -2,19 +2,19 @@ import { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   Mail, Lock, User as UserIcon, Eye, EyeOff, ArrowLeft,
-  AlertCircle, KeyRound, Building2, UserCheck, CheckCircle2
+  AlertCircle, KeyRound, Building2, UserCheck, CheckCircle2, MapPin
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
+import { DEFAULT_CITY } from '@/types';
 import Logo from '@/components/Logo';
 
 const BUSINESS_TYPES = [
   'مطعم',
   'كافيه / مقهى',
-  'شركة',
-  'مؤسسة',
-  'متجر / معرض',
+  'مخبز / حلويات',
   'فندق / ضيافة',
+  'مطبخ سحابي / تموين',
   'أخرى',
 ];
 
@@ -28,7 +28,7 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
   const [fullName, setFullName] = useState('');
   const [accountType, setAccountType] = useState<'individual' | 'business' | null>(null);
 
-  // حقول حساب المنشأة / الشركة
+  // حقول حساب المنشأة (مطعم / كافيه)
   const [businessName, setBusinessName] = useState('');
   const [businessType, setBusinessType] = useState('');
 
@@ -45,6 +45,7 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
     bType: string
   ) => {
     localStorage.setItem('pending_account_type', type);
+    localStorage.setItem('pending_city', DEFAULT_CITY);
     if (type === 'business') {
       localStorage.setItem('pending_business_name', bName.trim());
       localStorage.setItem('pending_business_type', bType);
@@ -54,17 +55,24 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
     }
   };
 
+  const clearPendingAccountData = () => {
+    localStorage.removeItem('pending_account_type');
+    localStorage.removeItem('pending_city');
+    localStorage.removeItem('pending_business_name');
+    localStorage.removeItem('pending_business_type');
+  };
+
   const handleGoogleAuth = async () => {
     setError(null);
     setInfoMessage(null);
 
     if (mode === 'signup') {
       if (!accountType) {
-        setError('الرجاء اختيار نوع الحساب (فرد أو منشأة) أولاً قبل المتابعة باستخدام Google');
+        setError('الرجاء اختيار نوع الحساب (باحث عن شفت أو مطعم / كافيه) أولاً قبل المتابعة باستخدام Google');
         return;
       }
       if (accountType === 'business' && (!businessName.trim() || !businessType)) {
-        setError('يرجى إدخال اسم المنشأة ونوع النشاط قبل المتابعة باستخدام Google');
+        setError('يرجى إدخال اسم المطعم / الكافيه ونوع النشاط قبل المتابعة باستخدام Google');
         return;
       }
     }
@@ -113,12 +121,12 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
       }
     } else if (mode === 'signup') {
       if (!accountType) {
-        setError('الرجاء اختيار نوع الحساب (فرد أو منشأة) لإكمال التسجيل');
+        setError('الرجاء اختيار نوع الحساب لإكمال التسجيل');
         setLoading(false);
         return;
       }
       if (accountType === 'business' && (!businessName.trim() || !businessType)) {
-        setError('يرجى إدخال اسم المنشأة / الشركة واختيار نوع النشاط');
+        setError('يرجى إدخال اسم المطعم أو الكافيه واختيار نوع النشاط');
         setLoading(false);
         return;
       }
@@ -138,16 +146,22 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
       } else {
         const { data: sessionData } = await supabase.auth.getSession();
         if (sessionData.session) {
+          const profileUpdates: Record<string, unknown> = {
+            account_type: accountType,
+            city: DEFAULT_CITY,
+          };
+
           if (accountType === 'business') {
-            await supabase
-              .from('profiles')
-              .update({
-                account_type: 'business',
-                business_name: businessName.trim(),
-                business_type: businessType,
-              })
-              .eq('auth_user_id', sessionData.session.user.id);
+            profileUpdates.business_name = businessName.trim();
+            profileUpdates.business_type = businessType;
           }
+
+          await supabase
+            .from('profiles')
+            .update(profileUpdates)
+            .eq('auth_user_id', sessionData.session.user.id);
+
+          clearPendingAccountData();
           await refreshProfile();
           navigate('/profile', { replace: true });
         } else {
@@ -171,8 +185,8 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
   };
 
   const titles = {
-    signin: { title: 'تسجيل الدخول', subtitle: 'أهلاً بعودتك! سجل دخولك للمتابعة' },
-    signup: { title: 'إنشاء حساب', subtitle: 'انضم إلى مَهَرَة وابدأ رحلتك' },
+    signin: { title: 'تسجيل الدخول', subtitle: 'أهلاً بعودتك إلى مِهرة! سجل دخولك للمتابعة' },
+    signup: { title: 'إنشاء حساب', subtitle: `انضم إلى مِهرة • منصة الشفتات في ${DEFAULT_CITY}` },
     forgot: { title: 'نسيت كلمة المرور', subtitle: 'أدخل بريدك لاستعادة كلمة المرور' },
   };
 
@@ -211,11 +225,18 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
             <form onSubmit={handleSubmit} className="card p-6 space-y-4">
               {mode === 'signup' && (
                 <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-3">
-                    نوع الحساب <span className="text-red-500">*</span>
-                  </label>
+                  <div className="flex items-center justify-between mb-3">
+                    <label className="block text-sm font-bold text-slate-700">
+                      نوع الحساب <span className="text-red-500">*</span>
+                    </label>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-bold text-primary-700">
+                      <MapPin size={12} />
+                      {DEFAULT_CITY}
+                    </span>
+                  </div>
+
                   <div className="grid grid-cols-1 gap-3">
-                    {/* بطاقة حساب فرد */}
+                    {/* بطاقة حساب فرد / باحث عن شفت */}
                     <button
                       type="button"
                       onClick={() => setAccountType('individual')}
@@ -240,15 +261,15 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
                             accountType === 'individual' ? 'text-primary-800' : 'text-slate-800'
                           }`}
                         >
-                          فرد
+                          باحث عن شفت / كادر ضيافة
                         </span>
                         <span className="block text-xs text-slate-500 leading-relaxed">
-                          يقدم مهاراته وخدماته، يطلب الخدمات، ويبحث عن فرص عمل (دوام كامل أو جزئي).
+                          للتقديم على الشفتات والأعمال الجزئية في مطاعم وكافيهات {DEFAULT_CITY} (باريستا، كاشير، طباخ، نادل) وعرض خبرتك.
                         </span>
                       </div>
                     </button>
 
-                    {/* بطاقة حساب منشأة / شركة */}
+                    {/* بطاقة حساب منشأة (مطعم / كافيه) */}
                     <button
                       type="button"
                       onClick={() => setAccountType('business')}
@@ -273,10 +294,10 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
                             accountType === 'business' ? 'text-primary-800' : 'text-slate-800'
                           }`}
                         >
-                          منشأة / شركة
+                          مطعم / كافيه / منشأة
                         </span>
                         <span className="block text-xs text-slate-500 leading-relaxed">
-                          مطعم، كافيه، شركة أو مؤسسة؛ لنشر فرص العمل، البحث عن الكفاءات، وطلب الخدمات.
+                          لنشر طلبات الشفتات والدوام الجزئي في {DEFAULT_CITY} واستقطاب الكوادر الجاهزة للعمل فوراً.
                         </span>
                       </div>
                     </button>
@@ -284,12 +305,12 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
                 </div>
               )}
 
-              {/* حقول إضافية عند اختيار حساب منشأة */}
+              {/* حقول إضافية عند اختيار حساب مطعم / كافيه */}
               {mode === 'signup' && accountType === 'business' && (
                 <div className="rounded-xl bg-slate-50 p-3.5 space-y-3 border border-slate-200/80">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      اسم المنشأة / الشركة <span className="text-red-500">*</span>
+                      اسم المطعم أو الكافيه <span className="text-red-500">*</span>
                     </label>
                     <div className="relative">
                       <Building2 size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -298,7 +319,7 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' | 'forgot
                         value={businessName}
                         onChange={(e) => setBusinessName(e.target.value)}
                         required
-                        placeholder="مثال: مطعم البيت اليمني، كافيه أرابيكا..."
+                        placeholder="مثال: كافيه أرابيكا، مطعم البيت اليمني..."
                         className="input-field !pr-10 !bg-white"
                       />
                     </div>

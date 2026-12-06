@@ -11,9 +11,9 @@ import { formatYER } from '@/lib/commission';
 import type { Order, OrderLog } from '@/types';
 
 const PROGRESS_STEPS: { status: string; label: string }[] = [
-  { status: 'new', label: 'تم طلب الخدمة' },
-  { status: 'in_progress', label: 'قيد التجهيز' },
-  { status: 'awaiting_customer_confirmation', label: 'تم تسليم العمل' },
+  { status: 'new', label: 'تم طلب الشفت / الخدمة' },
+  { status: 'in_progress', label: 'قيد التنفيذ' },
+  { status: 'awaiting_customer_confirmation', label: 'تم الإنجاز والتسليم' },
   { status: 'completed', label: 'مكتمل والمبلغ مودع' },
 ];
 
@@ -43,7 +43,7 @@ export default function OrderDetailPage() {
   const [showDeliverModal, setShowDeliverModal] = useState(false);
   const [showClientConfirmModal, setShowClientConfirmModal] = useState(false);
 
-  const [disputeReason, setDisputeReason] = useState('لم يتم استلام الخدمة');
+  const [disputeReason, setDisputeReason] = useState('عدم التزام الطرف الآخر بمواعيد وتفاصيل الشفت أو الخدمة');
   const [disputeDetails, setDisputeDetails] = useState('');
   const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
   const [evidencePreview, setEvidencePreview] = useState<string | null>(null);
@@ -299,7 +299,7 @@ export default function OrderDetailPage() {
   };
 
   const handleOpenDispute = async () => {
-    const finalReason = disputeReason.trim() || 'لم يتم استلام الخدمة';
+    const finalReason = disputeReason.trim() || 'عدم التزام الطرف الآخر بمواعيد وتفاصيل الشفت أو الخدمة';
     if (!disputeDetails.trim()) {
       setActionError('يرجى كتابة تفاصيل النزاع والمشكلة');
       return;
@@ -353,12 +353,12 @@ export default function OrderDetailPage() {
   };
 
   const handleCancelOrder = async () => {
-    if (!window.confirm('هل أنت متأكد من رفض/إلغاء هذا الطلب واسترداد المبلغ للعميل؟')) return;
+    if (!window.confirm('هل أنت متأكد من رفض/إلغاء هذا الطلب واسترداد المبلغ المحجوز؟')) return;
     setActionLoading(true);
     setActionError(null);
     const { error } = await supabase.rpc('cancel_order', {
       p_order_id: order.id,
-      p_reason: isProvider ? 'رفض مقدم الخدمة الطلب' : 'ألغى العميل الطلب',
+      p_reason: isProvider ? 'رفض الكادر / مقدم الخدمة الطلب' : 'ألغت المنشأة / العميل الطلب',
     });
     setActionLoading(false);
     if (error) {
@@ -394,6 +394,9 @@ export default function OrderDetailPage() {
   };
 
   const otherParty = isClient ? order.provider : order.client;
+  const otherPartyDisplayName =
+    (otherParty as unknown as { business_name?: string | null })?.business_name ||
+    otherParty?.full_name;
   const completionNote = orderAny.completion_note;
 
   return (
@@ -406,7 +409,7 @@ export default function OrderDetailPage() {
           <span className={`text-xs font-bold px-3 py-1.5 rounded-full ${
             isProvider ? 'bg-indigo-50 text-indigo-700' : 'bg-emerald-50 text-emerald-700'
           }`}>
-            {isProvider ? 'أنت: مقدم الخدمة' : isClient ? 'أنت: العميل' : 'عرض الإدارة'}
+            {isProvider ? 'أنت: الكادر / مقدم الخدمة' : isClient ? 'أنت: الجهة الطالبة' : 'عرض الإدارة'}
           </span>
           <span className="text-xs font-mono font-bold text-slate-400 bg-slate-100 px-3 py-1.5 rounded-full">
             طلب #{order.id.slice(0, 8)}
@@ -426,8 +429,8 @@ export default function OrderDetailPage() {
             </h4>
             <p className="text-xs text-amber-800 mt-1 leading-relaxed">
               {isClient
-                ? 'اضغط على "دفع الآن من المحفظة" بالأسفل لتحويل المبلغ إلى ضمان المنصة وتفعيل الطلب عند مقدم الخدمة فوراً.'
-                : 'بانتظار إتمام العميل للدفع وحجز المبلغ في الضمان قبل أن تتمكن من بدء التنفيذ.'}
+                ? 'اضغط على "دفع الآن من المحفظة" بالأسفل لتحويل المبلغ إلى ضمان مِهرة وتفعيل الطلب عند الكادر فوراً.'
+                : 'بانتظار إتمام المنشأة أو العميل للدفع وحجز المبلغ في الضمان قبل بدء التنفيذ.'}
             </p>
           </div>
         </div>
@@ -449,20 +452,20 @@ export default function OrderDetailPage() {
           <div className="flex items-start gap-4">
             <div className="h-16 w-16 rounded-2xl bg-primary-50 text-primary-600 flex items-center justify-center shrink-0 font-bold text-2xl border border-primary-100">
               {otherParty?.avatar_url ? (
-                <img src={otherParty.avatar_url} alt={otherParty.full_name} className="h-full w-full object-cover rounded-2xl" />
+                <img src={otherParty.avatar_url} alt={otherPartyDisplayName || 'طرف الطلب'} className="h-full w-full object-cover rounded-2xl" />
               ) : (
-                otherParty?.full_name?.charAt(0) || '?'
+                otherPartyDisplayName?.charAt(0) || '?'
               )}
             </div>
             <div>
               <span className="text-xs font-bold text-primary-600 bg-primary-50 px-2.5 py-1 rounded-md mb-2 inline-block">
-                {isClient ? 'مقدم الخدمة' : 'طالب الخدمة'}
+                {isClient ? 'الكادر / مقدم الخدمة' : 'الجهة الطالبة'}
               </span>
               <Link to={`/listing/${order.listing_id}`} className="block text-xl font-black text-slate-800 hover:text-primary-600 transition-colors">
-                {order.listing?.service_name || 'خدمة مهارة'}
+                {order.listing?.service_name || 'خدمة / شفت مِهرة'}
               </Link>
               <p className="text-sm font-bold text-slate-500 flex items-center gap-1.5 mt-1">
-                <User size={14} /> {otherParty?.full_name}
+                <User size={14} /> {otherPartyDisplayName}
               </p>
             </div>
           </div>
@@ -481,7 +484,7 @@ export default function OrderDetailPage() {
         {completionNote && (
           <div className="mt-5 rounded-2xl bg-primary-50/70 border border-primary-100 p-4">
             <p className="text-xs font-black text-primary-800 flex items-center gap-1.5 mb-1">
-              <FileText size={14} /> ملاحظات تسليم العمل من مقدم الخدمة:
+              <FileText size={14} /> ملاحظات التسليم من الكادر / مقدم الخدمة:
             </p>
             <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">{completionNote}</p>
           </div>
@@ -538,7 +541,7 @@ export default function OrderDetailPage() {
                 <p className="text-xs opacity-90">
                   {order.status === 'cancelled' || order.status === 'refunded'
                     ? 'تم إلغاء هذا الطلب وإعادة الأموال المحجوزة.'
-                    : 'تم إيقاف تحويل الأموال وتجري الآن مراجعة المشكلة من الإدارة.'}
+                    : 'تم إيقاف تحويل الأموال وتجري الآن مراجعة المشكلة من إدارة مِهرة.'}
                 </p>
               </div>
             </div>
@@ -568,33 +571,33 @@ export default function OrderDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           {/* ================================================================
-1. لوحة أزرار وإجراءات مقدم الخدمة (تظهر لمقدم الخدمة فقط)
+1. لوحة أزرار وإجراءات الكادر / مقدم الخدمة (تظهر لمقدم الخدمة فقط)
              ================================================================ */}
           {isProvider && (
             <div className="card p-6 bg-gradient-to-br from-white to-indigo-50/30 border border-indigo-100">
               <h2 className="text-base font-black text-slate-800 mb-4 flex items-center gap-2">
-                <Shield size={18} className="text-indigo-600" /> إجراءات مقدم الخدمة
+                <Shield size={18} className="text-indigo-600" /> إجراءات الكادر / مقدم الخدمة
               </h2>
 
               <div className="space-y-4">
                 {isPendingPayment && (
                   <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs font-bold text-amber-800 flex items-center gap-2">
                     <Clock size={16} className="shrink-0 text-amber-600" />
-                    <span>بانتظار إتمام العميل للدفع حتى يظهر لك زر تأكيد استلام العمل وبدء التنفيذ.</span>
+                    <span>بانتظار إتمام الجهة الطالبة للدفع حتى يظهر لك زر تأكيد البدء بالتنفيذ.</span>
                   </div>
                 )}
 
                 {isPaidAndReady && (
                   <div className="rounded-xl bg-success-50 border border-success-200 p-3.5 text-xs font-bold text-success-800 flex items-center gap-2">
                     <CheckCircle2 size={16} className="shrink-0 text-success-600" />
-                    <span>تم تحويل المبلغ إلى محفظة المنصة وحجزه في الضمان. اضغط على «تأكيد استلام العمل وبدء التنفيذ» للبدء.</span>
+                    <span>تم تحويل المبلغ إلى محفظة مِهرة وحجزه في الضمان. اضغط على «تأكيد القبول وبدء التنفيذ» للبدء.</span>
                   </div>
                 )}
 
                 {isAwaitingConfirmation && (
                   <div className="rounded-xl bg-primary-50 border border-primary-200 p-3.5 text-xs font-bold text-primary-800 flex items-center gap-2">
                     <Clock size={16} className="shrink-0 text-primary-600" />
-                    <span>تم تسليم العمل بنجاح. بانتظار ضغط العميل على "تأكيد الاستلام" لإيداع المبلغ في محفظتك.</span>
+                    <span>تم تسجيل إنجاز العمل بنجاح. بانتظار تأكيد الطرف الطالب لإيداع المبلغ في محفظتك.</span>
                   </div>
                 )}
 
@@ -611,12 +614,12 @@ export default function OrderDetailPage() {
                 )}
 
                 <div className="flex flex-wrap gap-3">
-                  {/* المرحلة 1 بعد الدفع: تأكيد استلام العمل وبدء التنفيذ أو رفض */}
+                  {/* المرحلة 1 بعد الدفع: تأكيد القبول وبدء التنفيذ أو رفض */}
                   {isPaidAndReady && (
                     <>
                       <button onClick={handleStartOrder} disabled={actionLoading} className="btn-primary flex-1 sm:flex-none">
                         {actionLoading ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
-                        تأكيد استلام العمل وبدء التنفيذ
+                        تأكيد القبول وبدء التنفيذ
                       </button>
                       <button onClick={handleCancelOrder} disabled={actionLoading} className="btn-ghost !bg-error-50 !text-error-600 flex-1 sm:flex-none">
                         رفض الطلب
@@ -631,7 +634,7 @@ export default function OrderDetailPage() {
                     </button>
                   )}
 
-                  {/* المرحلة 2 أثناء التنفيذ: تسليم العمل أو فتح نزاع */}
+                  {/* المرحلة 2 أثناء التنفيذ: تسليم / إنهاء الشفت أو فتح نزاع */}
                   {isInProgress && (
                     <>
                       <button
@@ -643,12 +646,12 @@ export default function OrderDetailPage() {
                         disabled={actionLoading}
                         className="btn-primary !bg-success-600 flex-1 sm:flex-none"
                       >
-                        <CheckCircle2 size={16} /> إنجاز وتسليم العمل
+                        <CheckCircle2 size={16} /> تسليم / إنهاء الشفت
                       </button>
                       <button
                         onClick={() => {
                           setActionError(null);
-                          setDisputeReason('مشكلة أثناء تنفيذ الطلب');
+                          setDisputeReason('مشكلة أثناء تنفيذ الشفت أو الخدمة');
                           setShowDisputeModal(true);
                         }}
                         disabled={actionLoading}
@@ -659,12 +662,12 @@ export default function OrderDetailPage() {
                     </>
                   )}
 
-                  {/* زر مراسلة العميل متاح دائماً */}
+                  {/* زر مراسلة الطرف الطالب متاح دائماً */}
                   <button
                     onClick={handleContact}
                     className="btn-ghost !bg-slate-100 !text-slate-700 hover:!bg-slate-200"
                   >
-                    <MessageSquare size={16} /> مراسلة العميل
+                    <MessageSquare size={16} /> مراسلة الجهة الطالبة
                   </button>
                 </div>
               </div>
@@ -672,40 +675,40 @@ export default function OrderDetailPage() {
           )}
 
           {/* ================================================================
-2. لوحة أزرار وإجراءات العميل (تظهر للعميل صاحب الطلب فقط)
+2. لوحة أزرار وإجراءات الجهة الطالبة / العميل (تظهر لصاحب الطلب فقط)
              ================================================================ */}
           {isClient && (
             <div className="card p-6 bg-gradient-to-br from-white to-emerald-50/30 border border-emerald-100">
               <h2 className="text-base font-black text-slate-800 mb-4 flex items-center gap-2">
-                <Shield size={18} className="text-emerald-600" /> إجراءات العميل
+                <Shield size={18} className="text-emerald-600" /> إجراءات الجهة الطالبة
               </h2>
 
               <div className="space-y-4">
                 {isPaidAndReady && (
                   <div className="rounded-xl bg-primary-50 border border-primary-200 p-3.5 text-xs font-bold text-primary-800 flex items-center gap-2">
                     <Clock size={16} className="shrink-0 text-primary-600" />
-                    <span>المبلغ محجوز بأمان في الضمان. بانتظار تأكيد مقدم الخدمة لاستلام العمل وبدء التنفيذ.</span>
+                    <span>المبلغ محجوز بأمان في الضمان. بانتظار تأكيد الكادر / مقدم الخدمة للقبول وبدء التنفيذ.</span>
                   </div>
                 )}
 
                 {isInProgress && (
                   <div className="rounded-xl bg-primary-50 border border-primary-200 p-3.5 text-xs font-bold text-primary-800 flex items-center gap-2">
                     <Loader2 size={16} className="shrink-0 animate-spin text-primary-600" />
-                    <span>مقدم الخدمة يعمل على طلبك حالياً. عند انتهائه سيصلك إشعار لتأكيد الاستلام.</span>
+                    <span>الكادر / مقدم الخدمة يعمل على طلبك حالياً. عند انتهائه سيصلك إشعار لتأكيد الإنجاز.</span>
                   </div>
                 )}
 
                 {isAwaitingConfirmation && (
                   <div className="rounded-xl bg-success-50 border border-success-200 p-3.5 text-xs font-bold text-success-800 flex items-center gap-2">
                     <CheckCircle2 size={16} className="shrink-0 text-success-600" />
-                    <span>قام مقدم الخدمة بتسليم العمل! يرجى مراجعته والضغط على "تأكيد استلام العمل" لتحويل المبلغ له.</span>
+                    <span>أنهى الكادر / مقدم الخدمة العمل! يرجى المراجعة والضغط على "تأكيد الإنجاز والاستلام" لتحويل المبلغ له.</span>
                   </div>
                 )}
 
                 {isCompleted && (
                   <div className="rounded-xl bg-success-50 border border-success-200 p-3.5 text-xs font-bold text-success-800 flex items-center gap-2">
                     <CheckCircle2 size={16} className="shrink-0 text-success-600" />
-                    <span>تم تأكيد استلام الخدمة واكتمال الطلب بنجاح.</span>
+                    <span>تم تأكيد إنجاز الشفت / الخدمة واكتمال الطلب بنجاح.</span>
                   </div>
                 )}
 
@@ -718,18 +721,18 @@ export default function OrderDetailPage() {
                         disabled={actionLoading}
                         className="btn-primary !bg-success-600 w-full sm:w-auto"
                       >
-                        <CheckCircle2 size={16} /> تأكيد استلام العمل
+                        <CheckCircle2 size={16} /> تأكيد الإنجاز والاستلام
                       </button>
                       <button
                         onClick={() => {
                           setActionError(null);
-                          setDisputeReason('عدم مطابقة العمل المسلم للاتفاق');
+                          setDisputeReason('عدم مطابقة التنفيذ للاتفاق');
                           setShowDisputeModal(true);
                         }}
                         disabled={actionLoading}
                         className="btn-ghost !bg-error-50 !text-error-600"
                       >
-                        <ShieldAlert size={16} /> لم أستلم / فتح نزاع
+                        <ShieldAlert size={16} /> لم يتم الإنجاز / فتح نزاع
                       </button>
                     </>
                   )}
@@ -739,7 +742,7 @@ export default function OrderDetailPage() {
                     <button
                       onClick={() => {
                         setActionError(null);
-                        setDisputeReason('تأخر أو مشكلة في تنفيذ الخدمة');
+                        setDisputeReason('تأخر أو مشكلة في تنفيذ الشفت أو الخدمة');
                         setShowDisputeModal(true);
                       }}
                       disabled={actionLoading}
@@ -768,12 +771,12 @@ export default function OrderDetailPage() {
                     </button>
                   )}
 
-                  {/* زر مراسلة مقدم الخدمة متاح دائماً */}
+                  {/* زر مراسلة الكادر / مقدم الخدمة متاح دائماً */}
                   <button
                     onClick={handleContact}
                     className="btn-ghost !bg-slate-100 !text-slate-700 hover:!bg-slate-200"
                   >
-                    <MessageSquare size={16} /> مراسلة مقدم الخدمة
+                    <MessageSquare size={16} /> مراسلة الكادر
                   </button>
                 </div>
               </div>
@@ -855,10 +858,10 @@ export default function OrderDetailPage() {
         <div className="space-y-6">
           <div className="card p-6 bg-slate-50 border border-slate-200/60">
             <h3 className="text-xs font-bold text-slate-400 mb-2 flex items-center gap-1.5">
-              <Shield size={14} /> حماية الأمانة
+              <Shield size={14} /> حماية الأمانة في مِهرة
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed font-bold">
-              لا يتم تحويل المبلغ إلى مقدم الخدمة إلا بعد تأكيد العميل استلام الخدمة. وفي حال وجود مشكلة، يمكنك فتح نزاع لتعليق المبلغ.
+              لا يتم تحويل المبلغ إلى الكادر أو مقدم الخدمة إلا بعد تأكيد الجهة الطالبة إنجاز الشفت أو الخدمة. وفي حال وجود أي خلاف، يمكنك فتح نزاع لتعليق المبلغ ومراجعته.
             </p>
           </div>
         </div>
@@ -871,8 +874,8 @@ export default function OrderDetailPage() {
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary-50 mb-4">
               <CheckCircle2 size={32} className="text-primary-600" />
             </div>
-            <h3 className="text-xl font-black text-slate-800 mb-2">تأكيد استلام العمل</h3>
-            <p className="text-base font-bold text-slate-700 mb-8">هل تم تسليمك الخدمة التي طلبتها؟ بتأكيدك سيتم تحويل المبلغ لمقدم الخدمة.</p>
+            <h3 className="text-xl font-black text-slate-800 mb-2">تأكيد الإنجاز والاستلام</h3>
+            <p className="text-base font-bold text-slate-700 mb-8">هل تم إنجاز الشفت أو الخدمة المطلوبة؟ بتأكيدك سيتم تحويل المستحقات لمحفظة الكادر.</p>
 
             <div className="flex flex-col gap-3">
               <button
@@ -883,19 +886,19 @@ export default function OrderDetailPage() {
                 disabled={actionLoading}
                 className="btn-primary w-full !bg-success-600 !h-12 !text-base"
               >
-                {actionLoading ? <Loader2 size={18} className="animate-spin" /> : 'نعم، تم استلام الخدمة'}
+                {actionLoading ? <Loader2 size={18} className="animate-spin" /> : 'نعم، تم الإنجاز بنجاح'}
               </button>
 
               <button
                 onClick={() => {
                   setShowClientConfirmModal(false);
-                  setDisputeReason('لم يتم استلام الخدمة');
+                  setDisputeReason('عدم التزام الطرف الآخر بمواعيد وتفاصيل الشفت أو الخدمة');
                   setShowDisputeModal(true);
                 }}
                 disabled={actionLoading}
                 className="btn-ghost w-full !bg-error-50 !text-error-700 !h-12 !text-base"
               >
-                لا، لم يتم استلام الخدمة
+                لا، لم يتم الإنجاز / فتح نزاع
               </button>
             </div>
           </div>
@@ -906,15 +909,15 @@ export default function OrderDetailPage() {
       {showDeliverModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => !actionLoading && setShowDeliverModal(false)}>
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl animate-scale-up" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-lg font-black text-slate-800 mb-2">إنجاز وتسليم العمل</h3>
-            <p className="text-xs text-slate-500 mb-4">بمجرد التأكيد، سيصل إشعار للعميل لمراجعة العمل وتأكيد الاستلام لتحويل رصيدك.</p>
+            <h3 className="text-lg font-black text-slate-800 mb-2">تسليم / إنهاء الشفت</h3>
+            <p className="text-xs text-slate-500 mb-4">بمجرد التأكيد، سيصل إشعار للجهة الطالبة لمراجعة الإنجاز وتأكيد الاستلام لتحويل رصيدك.</p>
 
             <div className="mb-4">
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">ملاحظات أو رابط التسليم (اختياري)</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">ملاحظات التسليم (اختياري)</label>
               <textarea
                 value={deliverNote}
                 onChange={(e) => setDeliverNote(e.target.value)}
-                placeholder="اكتب ملاحظاتك للعميل أو أرفق رابط الملفات المنجزة..."
+                placeholder="اكتب ملاحظاتك حول إتمام الشفت أو الخدمة..."
                 rows={3}
                 className="w-full rounded-2xl border border-slate-200 p-3 text-xs focus:ring-2 focus:ring-primary-500 outline-none resize-none"
               />
@@ -953,7 +956,7 @@ export default function OrderDetailPage() {
                   type="text"
                   value={disputeReason}
                   onChange={(e) => setDisputeReason(e.target.value)}
-                  placeholder="مثال: لم يتم استلام الخدمة"
+                  placeholder="مثال: عدم الالتزام بمواعيد الشفت"
                   className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-xs focus:ring-2 focus:ring-primary-500 outline-none"
                 />
               </div>
@@ -963,7 +966,7 @@ export default function OrderDetailPage() {
                 <textarea
                   value={disputeDetails}
                   onChange={(e) => setDisputeDetails(e.target.value)}
-                  placeholder="اشرح المشكلة بالتفصيل (مثال: الخدمة لم تكتمل أو غير مطابقة)..."
+                  placeholder="اشرح المشكلة بالتفصيل لمساعدة إدارة مِهرة في حل النزاع..."
                   className="w-full rounded-2xl border border-slate-200 p-3 text-xs focus:ring-2 focus:ring-primary-500 outline-none h-28 resize-none"
                 />
               </div>

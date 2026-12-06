@@ -13,6 +13,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useStaticData } from '@/hooks/useStaticData';
 import Logo from '@/components/Logo';
 import type { Profile, Listing, Order, Category, City, Dispute, Review } from '@/types';
+import { DEFAULT_CITY, SANAA_DISTRICTS } from '@/types';
 import { formatYER } from '@/lib/commission';
 
 type Section =
@@ -57,12 +58,12 @@ export default function AdminPage() {
 
   const navItems: { key: Section; label: string; icon: LucideIcon }[] = [
     { key: 'dashboard', label: 'لوحة الإحصائيات', icon: LayoutDashboard },
-    { key: 'listings', label: 'الخدمات', icon: Package },
-    { key: 'jobs', label: 'الوظائف', icon: Briefcase },
-    { key: 'categories', label: 'التصنيفات', icon: Tag },
-    { key: 'cities', label: 'المدن', icon: MapPin },
-    { key: 'users', label: 'المستخدمون', icon: Users },
-    { key: 'providers', label: 'مقدمو الخدمات', icon: UserCheck },
+    { key: 'jobs', label: 'الشفتات والوظائف', icon: Briefcase },
+    { key: 'listings', label: 'الخبرات والخدمات', icon: Package },
+    { key: 'categories', label: 'التخصصات والتصنيفات', icon: Tag },
+    { key: 'cities', label: 'المدن والأحياء', icon: MapPin },
+    { key: 'users', label: 'المستخدمون والمنشآت', icon: Users },
+    { key: 'providers', label: 'كوادر الضيافة', icon: UserCheck },
     { key: 'verifications', label: 'توثيق الهويات', icon: ShieldCheck },
     { key: 'orders', label: 'الطلبات', icon: ClipboardList },
     { key: 'disputes', label: 'النزاعات', icon: Scale },
@@ -84,6 +85,9 @@ export default function AdminPage() {
           <div className="flex items-center justify-between p-5 border-b border-white/10">
             <Link to="/admin" className="flex items-center gap-2">
               <Logo size="sm" />
+              <span className="rounded-full bg-primary-500/20 px-2 py-0.5 text-[10px] font-bold text-primary-300">
+                {DEFAULT_CITY}
+              </span>
             </Link>
             <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-white/60">
               <X size={22} />
@@ -93,7 +97,7 @@ export default function AdminPage() {
           <div className="px-4 py-3 border-b border-white/10">
             <div className="flex items-center gap-2 text-xs text-white/40">
               <Shield size={14} />
-              لوحة تحكم الأدمن (تحكم كامل)
+              لوحة تحكم مِهرة (تحكم كامل)
             </div>
             <p className="mt-1 text-sm font-bold text-white/90 truncate">{profile.full_name}</p>
           </div>
@@ -177,19 +181,19 @@ export default function AdminPage() {
 // ============ DASHBOARD ============
 function DashboardSection() {
   const [stats, setStats] = useState({
-    totalUsers: 0, providers: 0, clients: 0, listings: 0, jobs: 0, orders: 0,
+    totalUsers: 0, providers: 0, businesses: 0, listings: 0, jobs: 0, orders: 0,
     pendingListings: 0, pendingProviders: 0, pendingVerifications: 0, totalWalletBalances: 0
   });
   const [categoryStats, setCategoryStats] = useState<{ name: string; count: number }[]>([]);
-  const [cityStats, setCityStats] = useState<{ name: string; count: number }[]>([]);
+  const [districtStats, setDistrictStats] = useState<{ name: string; count: number }[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     (async () => {
-      const [usersRes, provRes, clientRes, listRes, jobsRes, orderRes, pendListRes, pendProvRes, pendVerifRes, walletsRes] = await Promise.all([
+      const [usersRes, provRes, bizRes, listRes, jobsRes, orderRes, pendListRes, pendProvRes, pendVerifRes, walletsRes] = await Promise.all([
         supabase.from('profiles').select('id', { count: 'exact', head: true }),
         supabase.from('profiles').select('id', { count: 'exact', head: true }).neq('account_type', 'client').neq('account_type', 'business'),
-        supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('account_type', 'client'),
+        supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('account_type', 'business'),
         supabase.from('listings').select('id', { count: 'exact', head: true }),
         supabase.from('jobs').select('id', { count: 'exact', head: true }),
         supabase.from('orders').select('id', { count: 'exact', head: true }),
@@ -204,7 +208,7 @@ function DashboardSection() {
       setStats({
         totalUsers: usersRes.count || 0,
         providers: provRes.count || 0,
-        clients: clientRes.count || 0,
+        businesses: bizRes.count || 0,
         listings: listRes.count || 0,
         jobs: jobsRes.count || 0,
         orders: orderRes.count || 0,
@@ -223,12 +227,18 @@ function DashboardSection() {
       );
       setCategoryStats(catCounts);
 
-      const cities = await supabase.from('profiles').select('city').not('city', 'is', null);
-      const cityMap: Record<string, number> = {};
-      (cities.data as Profile[] || []).forEach((p) => {
-        if (p.city) cityMap[p.city] = (cityMap[p.city] || 0) + 1;
+      const profilesLoc = await supabase.from('profiles').select('district, city');
+      const distMap: Record<string, number> = {};
+      ((profilesLoc.data as Array<{ district?: string | null; city?: string | null }>) || []).forEach((p) => {
+        const key = p.district?.trim() || p.city?.trim() || DEFAULT_CITY;
+        distMap[key] = (distMap[key] || 0) + 1;
       });
-      setCityStats(Object.entries(cityMap).map(([name, count]) => ({ name, count })));
+      setDistrictStats(
+        Object.entries(distMap)
+          .map(([name, count]) => ({ name, count }))
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 8)
+      );
 
       setLoading(false);
     })();
@@ -237,12 +247,12 @@ function DashboardSection() {
   if (loading) return <LoadingSpinner />;
 
   const statCards = [
-    { label: 'إجمالي المستخدمين', value: stats.totalUsers, icon: Users, color: 'from-blue-500 to-blue-600' },
-    { label: 'مقدمو الخدمات', value: stats.providers, icon: UserCheck, color: 'from-primary-500 to-primary-600' },
-    { label: 'الطلبات', value: stats.orders, icon: ClipboardList, color: 'from-pink-500 to-pink-600' },
+    { label: 'إجمالي المسجلين', value: stats.totalUsers, icon: Users, color: 'from-blue-500 to-blue-600' },
+    { label: 'كوادر الضيافة', value: stats.providers, icon: UserCheck, color: 'from-primary-500 to-primary-600' },
+    { label: 'المطاعم والكافيهات', value: stats.businesses, icon: Briefcase, color: 'from-indigo-500 to-indigo-600' },
+    { label: 'الشفتات المعلنة', value: stats.jobs, icon: Clock, color: 'from-amber-500 to-amber-600' },
+    { label: 'الطلبات والاتفاقات', value: stats.orders, icon: ClipboardList, color: 'from-pink-500 to-pink-600' },
     { label: 'إجمالي أموال المحافظ', value: formatYER(stats.totalWalletBalances) + ' ر.ي', icon: Wallet, color: 'from-emerald-500 to-emerald-600' },
-    { label: 'الخدمات', value: stats.listings, icon: Package, color: 'from-accent-500 to-accent-600' },
-    { label: 'إعلانات الوظائف', value: stats.jobs, icon: Briefcase, color: 'from-indigo-500 to-indigo-600' },
   ];
 
   return (
@@ -252,19 +262,19 @@ function DashboardSection() {
           {stats.pendingListings > 0 && (
             <Link to="/admin/listings" className="card flex items-center gap-3 px-4 py-3 !bg-accent-50 !ring-accent-100">
               <TrendingUp size={20} className="text-accent-600" />
-              <span className="text-sm font-bold text-accent-700">{stats.pendingListings} خدمة بانتظار المراجعة</span>
+              <span className="text-sm font-bold text-accent-700">{stats.pendingListings} خبرة/خدمة بانتظار المراجعة</span>
             </Link>
           )}
           {stats.pendingProviders > 0 && (
             <Link to="/admin/providers" className="card flex items-center gap-3 px-4 py-3 !bg-blue-50 !ring-blue-100">
               <UserCheck size={20} className="text-blue-600" />
-              <span className="text-sm font-bold text-blue-700">{stats.pendingProviders} مقدم خدمة بانتظار الموافقة</span>
+              <span className="text-sm font-bold text-blue-700">{stats.pendingProviders} كادر ضيافة بانتظار الموافقة</span>
             </Link>
           )}
           {stats.pendingVerifications > 0 && (
             <Link to="/admin/verifications" className="card flex items-center gap-3 px-4 py-3 !bg-emerald-50 !ring-emerald-100">
               <ShieldCheck size={20} className="text-emerald-600" />
-              <span className="text-sm font-bold text-emerald-700">{stats.pendingVerifications} هوية شخصية بانتظار التوثيق</span>
+              <span className="text-sm font-bold text-emerald-700">{stats.pendingVerifications} بطاقة شخصية بانتظار التوثيق</span>
             </Link>
           )}
         </div>
@@ -287,7 +297,7 @@ function DashboardSection() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="card p-5">
-          <h3 className="font-bold text-slate-800 mb-4">الخدمات في كل تصنيف</h3>
+          <h3 className="font-bold text-slate-800 mb-4">الخبرات والخدمات حسب التخصص</h3>
           <div className="space-y-3">
             {categoryStats.map((c) => (
               <div key={c.name}>
@@ -307,9 +317,9 @@ function DashboardSection() {
         </div>
 
         <div className="card p-5">
-          <h3 className="font-bold text-slate-800 mb-4">المستخدمون في كل مدينة</h3>
+          <h3 className="font-bold text-slate-800 mb-4">التوزيع الجغرافي في {DEFAULT_CITY}</h3>
           <div className="space-y-3">
-            {cityStats.map((c) => (
+            {districtStats.map((c) => (
               <div key={c.name}>
                 <div className="flex items-center justify-between text-sm mb-1">
                   <span className="font-medium text-slate-600">{c.name}</span>
@@ -323,7 +333,7 @@ function DashboardSection() {
                 </div>
               </div>
             ))}
-            {cityStats.length === 0 && <p className="text-sm text-slate-400">لا توجد بيانات</p>}
+            {districtStats.length === 0 && <p className="text-sm text-slate-400">لا توجد بيانات</p>}
           </div>
         </div>
       </div>
@@ -381,8 +391,8 @@ function ListingsSection() {
       await supabase.from('notifications').insert({
         user_id: targetListing.provider_id,
         type: 'system',
-        title: 'تمت الموافقة على خدمتك 🎉',
-        body: `تمت مراجعة والموافقة على خدمتك "${targetListing.service_name}" وهي الآن منشورة للعملاء.`,
+        title: 'تمت الموافقة على خبرتك 🎉',
+        body: `تمت مراجعة والموافقة على "${targetListing.service_name}" وهي الآن ظاهرة للمطاعم والكافيهات في ${DEFAULT_CITY}.`,
         link: `/listings/${targetListing.id}`,
       });
     }
@@ -398,7 +408,7 @@ function ListingsSection() {
     if (!rejectingListing) return;
     const reasonText = rejectionReason.trim();
     if (!reasonText) {
-      alert('يرجى كتابة سبب رفض الخدمة');
+      alert('يرجى كتابة سبب الرفض');
       return;
     }
 
@@ -416,7 +426,7 @@ function ListingsSection() {
         .eq('id', rejectingListing.id);
       if (fallbackErr) {
         setRejectSubmitting(false);
-        alert('حدث خطأ أثناء رفض الخدمة: ' + fallbackErr.message);
+        alert('حدث خطأ أثناء الرفض: ' + fallbackErr.message);
         return;
       }
     }
@@ -425,8 +435,8 @@ function ListingsSection() {
       await supabase.from('notifications').insert({
         user_id: rejectingListing.provider_id,
         type: 'system',
-        title: 'تم رفض طلب نشر خدمتك',
-        body: `تم رفض خدمتك "${rejectingListing.service_name}". السبب: ${reasonText}`,
+        title: 'تم رفض طلب نشر خبرتك',
+        body: `تم رفض "${rejectingListing.service_name}". السبب: ${reasonText}`,
         link: '/profile',
       });
     }
@@ -452,10 +462,10 @@ function ListingsSection() {
   };
 
   const deleteListing = async (id: string) => {
-    if (!confirm('هل أنت متأكد من حذف هذه الخدمة نهائياً؟')) return;
+    if (!confirm('هل أنت متأكد من حذف هذا السجل نهائياً؟')) return;
     const { error } = await supabase.from('listings').delete().eq('id', id);
     if (error) {
-      alert('تعذر حذف الخدمة (قد تكون مرتبطة بطلبات قائمة): ' + error.message);
+      alert('تعذر الحذف (قد يكون مرتبطاً بطلبات قائمة): ' + error.message);
       return;
     }
     setListings(listings.filter((l) => l.id !== id));
@@ -488,7 +498,7 @@ function ListingsSection() {
           ))}
         </div>
         <button onClick={() => setShowAdd(true)} className="btn-primary !py-2 !text-sm">
-          <Plus size={18} /> إضافة خدمة
+          <Plus size={18} /> إضافة خبرة / خدمة
         </button>
       </div>
 
@@ -506,7 +516,7 @@ function ListingsSection() {
               <div className="min-w-0 flex-1">
                 <p className="font-bold text-slate-800 truncate">{l.service_name}</p>
                 <p className="text-sm text-slate-500 truncate">
-                  {l.provider?.full_name} • {l.city} • {Number(l.price).toLocaleString('ar-EG')} ر.ي
+                  {l.provider?.full_name} • {l.city || DEFAULT_CITY} • {formatYER(Number(l.price))} ر.ي
                 </p>
                 {l.description && (
                   <p className="text-xs text-slate-400 mt-1 line-clamp-2">{l.description}</p>
@@ -585,25 +595,25 @@ function ListingsSection() {
             </div>
           </div>
         ))}
-        {filtered.length === 0 && <EmptyState text="لا توجد خدمات" />}
+        {filtered.length === 0 && <EmptyState text="لا توجد خبرات أو خدمات" />}
       </div>
 
       {rejectingListing && (
         <Modal
-          title="رفض الخدمة وإرسال السبب"
+          title="رفض الطلب وإرسال السبب"
           onClose={() => !rejectSubmitting && setRejectingListing(null)}
         >
           <div className="space-y-4">
             <div className="rounded-xl bg-slate-50 p-3 text-sm">
               <p className="font-bold text-slate-800">{rejectingListing.service_name}</p>
               <p className="text-xs text-slate-500 mt-0.5">
-                مقدم الخدمة: {rejectingListing.provider?.full_name}
+                الكادر: {rejectingListing.provider?.full_name}
               </p>
             </div>
 
             <div>
               <label className="block text-sm font-bold text-slate-700 mb-1.5">
-                سبب رفض الخدمة (سيصل كرسالة إشعار لصاحب الخدمة) *
+                سبب الرفض (سيصل كإشعار لصاحب الحساب) *
               </label>
               <textarea
                 value={rejectionReason}
@@ -661,7 +671,7 @@ function ListingEditModal({ listing, onClose, onSaved }: { listing: Listing | nu
   const [providerId, setProviderId] = useState(listing?.provider_id || profile?.id || '');
   const [serviceName, setServiceName] = useState(listing?.service_name || '');
   const [categoryId, setCategoryId] = useState(listing?.category_id || '');
-  const [city, setCity] = useState(listing?.city || 'صنعاء');
+  const [city, setCity] = useState(listing?.city || DEFAULT_CITY);
   const [status, setStatus] = useState<string>(listing?.status || 'published');
   const [description, setDescription] = useState(listing?.description || '');
   const [price, setPrice] = useState(String(listing?.price || ''));
@@ -682,11 +692,11 @@ function ListingEditModal({ listing, onClose, onSaved }: { listing: Listing | nu
 
     const numericPrice = Number(price);
     if (!serviceName.trim() || !categoryId) {
-      setErrorMsg('يرجى إدخال اسم الخدمة واختيار التصنيف');
+      setErrorMsg('يرجى إدخال المسمى واختيار التخصص');
       return;
     }
     if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
-      setErrorMsg('يرجى إدخال سعر صحيح أكبر من صفر');
+      setErrorMsg('يرجى إدخال أجر الشفت الصحيح أكبر من صفر');
       return;
     }
 
@@ -696,7 +706,7 @@ function ListingEditModal({ listing, onClose, onSaved }: { listing: Listing | nu
         provider_id: providerId || listing.provider_id,
         service_name: serviceName.trim(),
         category_id: categoryId,
-        city,
+        city: city || DEFAULT_CITY,
         status,
         description: description.trim() || null,
         price: numericPrice,
@@ -713,7 +723,7 @@ function ListingEditModal({ listing, onClose, onSaved }: { listing: Listing | nu
         provider_id: providerId || profile.id,
         category_id: categoryId,
         service_name: serviceName.trim(),
-        city,
+        city: city || DEFAULT_CITY,
         description: description.trim() || null,
         price: numericPrice,
         experience: experience.trim() || null,
@@ -722,7 +732,7 @@ function ListingEditModal({ listing, onClose, onSaved }: { listing: Listing | nu
 
       setSaving(false);
       if (error) {
-        setErrorMsg('تعذر إضافة الخدمة: ' + error.message);
+        setErrorMsg('تعذر الإضافة: ' + error.message);
         return;
       }
     }
@@ -730,10 +740,10 @@ function ListingEditModal({ listing, onClose, onSaved }: { listing: Listing | nu
   };
 
   return (
-    <Modal title={listing ? 'تعديل الخدمة' : 'إضافة خدمة'} onClose={onClose}>
+    <Modal title={listing ? 'تعديل الخبرة / الخدمة' : 'إضافة خبرة / خدمة'} onClose={onClose}>
       <div className="space-y-3">
         <div>
-          <label className="block text-sm font-bold text-slate-700 mb-1.5">صاحب الخدمة</label>
+          <label className="block text-sm font-bold text-slate-700 mb-1.5">الكادر</label>
           <select value={providerId} onChange={(e) => setProviderId(e.target.value)} className="input-field">
             {providersList.map((p) => (
               <option key={p.id} value={p.id}>{p.full_name}</option>
@@ -741,12 +751,12 @@ function ListingEditModal({ listing, onClose, onSaved }: { listing: Listing | nu
           </select>
         </div>
         <div>
-          <label className="block text-sm font-bold text-slate-700 mb-1.5">اسم الخدمة</label>
-          <input type="text" value={serviceName} onChange={(e) => setServiceName(e.target.value)} className="input-field" />
+          <label className="block text-sm font-bold text-slate-700 mb-1.5">المسمى / التخصص</label>
+          <input type="text" value={serviceName} onChange={(e) => setServiceName(e.target.value)} placeholder="مثال: باريستا اسبريسو ولاتيه آرت" className="input-field" />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1.5">التصنيف</label>
+            <label className="block text-sm font-bold text-slate-700 mb-1.5">القسم</label>
             <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="input-field">
               <option value="">اختر</option>
               {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -768,21 +778,18 @@ function ListingEditModal({ listing, onClose, onSaved }: { listing: Listing | nu
             {cities.length > 0 ? (
               cities.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)
             ) : (
-              <>
-                <option value="صنعاء">صنعاء</option>
-                <option value="عدن">عدن</option>
-              </>
+              <option value={DEFAULT_CITY}>{DEFAULT_CITY}</option>
             )}
           </select>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1.5">السعر (ر.ي)</label>
+            <label className="block text-sm font-bold text-slate-700 mb-1.5">أجر الشفت (ر.ي)</label>
             <input type="number" min="1" value={price} onChange={(e) => setPrice(e.target.value)} className="input-field" />
           </div>
           <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1.5">الخبرة</label>
-            <input type="text" value={experience} onChange={(e) => setExperience(e.target.value)} className="input-field" />
+            <label className="block text-sm font-bold text-slate-700 mb-1.5">سنوات الخبرة</label>
+            <input type="text" value={experience} onChange={(e) => setExperience(e.target.value)} placeholder="مثال: 3 سنوات" className="input-field" />
           </div>
         </div>
         <div>
@@ -790,7 +797,7 @@ function ListingEditModal({ listing, onClose, onSaved }: { listing: Listing | nu
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className="input-field resize-none" />
         </div>
         {errorMsg && (
-          <div className="rounded-xl bg-error-50 px-4 py-2.5 text-xs font-bold text-error-700">
+          <div className="rounded-xl bg-error-50 px-4 py-2 text-xs font-bold text-error-700">
             {errorMsg}
           </div>
         )}
@@ -802,12 +809,12 @@ function ListingEditModal({ listing, onClose, onSaved }: { listing: Listing | nu
   );
 }
 
-// ============ JOBS MANAGEMENT (إضافة، تعديل، حذف، وتفعيل/إغلاق) ============
+// ============ JOBS MANAGEMENT (إدارة الشفتات والوظائف) ============
 const JOB_TYPE_LABELS: Record<string, string> = {
+  shift: 'شفت يومي / فوري',
   part_time: 'دوام جزئي',
+  temporary: 'تغطية مؤقتة',
   full_time: 'دوام كامل',
-  shift: 'نظام ورديات',
-  temporary: 'عمل مؤقت',
 };
 
 function JobsSection() {
@@ -843,17 +850,17 @@ function JobsSection() {
     const nextStatus = currentStatus === 'published' ? 'closed' : 'published';
     const { error } = await supabase.from('jobs').update({ status: nextStatus }).eq('id', jobId);
     if (error) {
-      alert('تعذر تحديث حالة الوظيفة: ' + error.message);
+      alert('تعذر تحديث حالة الشفت: ' + error.message);
       return;
     }
     setJobs(jobs.map((j) => (j.id === jobId ? { ...j, status: nextStatus } : j)));
   };
 
   const deleteJob = async (jobId: string) => {
-    if (!confirm('هل أنت متأكد من حذف إعلان الوظيفة نهائياً؟')) return;
+    if (!confirm('هل أنت متأكد من حذف إعلان الشفت نهائياً؟')) return;
     const { error } = await supabase.from('jobs').delete().eq('id', jobId);
     if (error) {
-      alert('تعذر حذف الوظيفة: ' + error.message);
+      alert('تعذر حذف الشفت: ' + error.message);
       return;
     }
     setJobs(jobs.filter((j) => j.id !== jobId));
@@ -869,8 +876,8 @@ function JobsSection() {
         <div className="flex gap-2 overflow-x-auto no-scrollbar">
           {[
             { key: 'all', label: `الكل (${jobs.length})` },
-            { key: 'published', label: `نشطة (${jobs.filter((j) => j.status === 'published').length})` },
-            { key: 'closed', label: `مغلقة (${jobs.filter((j) => j.status === 'closed').length})` },
+            { key: 'published', label: `متاح (${jobs.filter((j) => j.status === 'published').length})` },
+            { key: 'closed', label: `مكتمل / مغلق (${jobs.filter((j) => j.status === 'closed').length})` },
           ].map((f) => (
             <button
               key={f.key}
@@ -885,7 +892,7 @@ function JobsSection() {
         </div>
 
         <button onClick={() => setShowAddJob(true)} className="btn-primary !py-2 !text-sm">
-          <Plus size={18} /> إضافة وظيفة
+          <Plus size={18} /> إضافة شفت جديد
         </button>
       </div>
 
@@ -899,7 +906,7 @@ function JobsSection() {
                 <div className="flex items-center gap-2 flex-wrap">
                   <p className="font-bold text-slate-800">{job.title}</p>
                   <span className={`badge ${job.status === 'published' ? 'bg-success-100 text-success-700' : 'bg-slate-200 text-slate-600'}`}>
-                    {job.status === 'published' ? 'نشط' : 'مغلق'}
+                    {job.status === 'published' ? 'متاح' : 'مغلق'}
                   </span>
                   <span className="badge bg-amber-50 text-amber-800">
                     {JOB_TYPE_LABELS[job.job_type] || job.job_type}
@@ -909,8 +916,8 @@ function JobsSection() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">
-                  المنشأة: <strong className="text-slate-700">{businessName}</strong> • {job.city}{job.district ? ` - ${job.district}` : ''}
-                  {job.salary_text ? ` • الراتب: ${job.salary_text}` : ''}
+                  المنشأة: <strong className="text-slate-700">{businessName}</strong> • {job.city || DEFAULT_CITY}{job.district ? ` - ${job.district}` : ''}
+                  {job.salary_text ? ` • الأجر: ${job.salary_text}` : ''}
                 </p>
                 {job.description && (
                   <p className="text-xs text-slate-400 mt-1 line-clamp-2">{job.description}</p>
@@ -927,14 +934,14 @@ function JobsSection() {
                 <button
                   onClick={() => setEditingJob(job)}
                   className="btn-ghost !bg-blue-50 !text-blue-600 !px-2.5 !py-1.5"
-                  title="تعديل الوظيفة"
+                  title="تعديل الشفت"
                 >
                   <Edit3 size={16} />
                 </button>
                 <button
                   onClick={() => deleteJob(job.id)}
                   className="btn-ghost !bg-error-50 !text-error-600 !px-2.5 !py-1.5"
-                  title="حذف الوظيفة"
+                  title="حذف الشفت"
                 >
                   <Trash2 size={16} />
                 </button>
@@ -942,7 +949,7 @@ function JobsSection() {
             </div>
           );
         })}
-        {filtered.length === 0 && <EmptyState text="لا توجد إعلانات وظائف" />}
+        {filtered.length === 0 && <EmptyState text="لا توجد شفتات معلنة" />}
       </div>
 
       {(editingJob || showAddJob) && (
@@ -976,8 +983,8 @@ function JobEditModal({
 }) {
   const [businessId, setBusinessId] = useState(job?.business_id || defaultBusinessId);
   const [title, setTitle] = useState(job?.title || '');
-  const [jobType, setJobType] = useState(job?.job_type || 'full_time');
-  const [city, setCity] = useState(job?.city || 'صنعاء');
+  const [jobType, setJobType] = useState(job?.job_type || 'shift');
+  const [city, setCity] = useState(job?.city || DEFAULT_CITY);
   const [district, setDistrict] = useState(job?.district || '');
   const [salaryText, setSalaryText] = useState(job?.salary_text || '');
   const [description, setDescription] = useState(job?.description || '');
@@ -988,7 +995,7 @@ function JobEditModal({
   const handleSave = async () => {
     setErrorMsg(null);
     if (!title.trim() || !businessId) {
-      setErrorMsg('يرجى إدخال مسمى الوظيفة واختيار المنشأة');
+      setErrorMsg('يرجى إدخال عنوان الشفت واختيار المطعم أو الكافيه');
       return;
     }
 
@@ -997,7 +1004,7 @@ function JobEditModal({
       business_id: businessId,
       title: title.trim(),
       job_type: jobType,
-      city,
+      city: city || DEFAULT_CITY,
       district: district.trim() || null,
       salary_text: salaryText.trim() || null,
       description: description.trim() || null,
@@ -1017,10 +1024,10 @@ function JobEditModal({
   };
 
   return (
-    <Modal title={job ? 'تعديل الوظيفة' : 'إضافة وظيفة جديدة'} onClose={onClose}>
+    <Modal title={job ? 'تعديل الشفت' : 'إضافة شفت جديد'} onClose={onClose}>
       <div className="space-y-3">
         <div>
-          <label className="block text-sm font-bold text-slate-700 mb-1.5">المنشأة / صاحب العمل *</label>
+          <label className="block text-sm font-bold text-slate-700 mb-1.5">المطعم / الكافيه *</label>
           <select value={businessId} onChange={(e) => setBusinessId(e.target.value)} className="input-field">
             {businesses.map((b) => (
               <option key={b.id} value={b.id}>{b.business_name || b.full_name}</option>
@@ -1028,23 +1035,23 @@ function JobEditModal({
           </select>
         </div>
         <div>
-          <label className="block text-sm font-bold text-slate-700 mb-1.5">المسمى الوظيفي *</label>
-          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="مثال: باريستا محترف، كاشير..." className="input-field" />
+          <label className="block text-sm font-bold text-slate-700 mb-1.5">التخصص / المسمى المطلوب *</label>
+          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="مثال: مطلوب باريستا شفت مسائي" className="input-field" />
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1.5">نوع الدوام</label>
+            <label className="block text-sm font-bold text-slate-700 mb-1.5">نوع الشفت / الدوام</label>
             <select value={jobType} onChange={(e) => setJobType(e.target.value)} className="input-field">
-              <option value="full_time">دوام كامل</option>
+              <option value="shift">شفت يومي / فوري</option>
               <option value="part_time">دوام جزئي</option>
-              <option value="shift">نظام ورديات</option>
-              <option value="temporary">عمل مؤقت</option>
+              <option value="temporary">تغطية مؤقتة</option>
+              <option value="full_time">دوام كامل</option>
             </select>
           </div>
           <div>
             <label className="block text-sm font-bold text-slate-700 mb-1.5">الحالة</label>
             <select value={status} onChange={(e) => setStatus(e.target.value)} className="input-field">
-              <option value="published">نشط</option>
+              <option value="published">متاح</option>
               <option value="closed">مغلق</option>
             </select>
           </div>
@@ -1053,25 +1060,34 @@ function JobEditModal({
           <div>
             <label className="block text-sm font-bold text-slate-700 mb-1.5">المدينة</label>
             <select value={city} onChange={(e) => setCity(e.target.value)} className="input-field">
-              {cities.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+              {cities.length > 0 ? (
+                cities.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)
+              ) : (
+                <option value={DEFAULT_CITY}>{DEFAULT_CITY}</option>
+              )}
             </select>
           </div>
           <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1.5">الحي / المنطقة</label>
-            <input type="text" value={district} onChange={(e) => setDistrict(e.target.value)} className="input-field" />
+            <label className="block text-sm font-bold text-slate-700 mb-1.5">الحي في {DEFAULT_CITY}</label>
+            <select value={district} onChange={(e) => setDistrict(e.target.value)} className="input-field">
+              <option value="">اختر الحي</option>
+              {SANAA_DISTRICTS.map((d) => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
           </div>
         </div>
         <div>
-          <label className="block text-sm font-bold text-slate-700 mb-1.5">الراتب / المزايا</label>
-          <input type="text" value={salaryText} onChange={(e) => setSalaryText(e.target.value)} placeholder="مثال: 80,000 ر.ي شهرياً" className="input-field" />
+          <label className="block text-sm font-bold text-slate-700 mb-1.5">أجر الشفت / الراتب</label>
+          <input type="text" value={salaryText} onChange={(e) => setSalaryText(e.target.value)} placeholder="مثال: 4,000 ر.ي للشفت" className="input-field" />
         </div>
         <div>
-          <label className="block text-sm font-bold text-slate-700 mb-1.5">وصف الوظيفة والمتطلبات</label>
+          <label className="block text-sm font-bold text-slate-700 mb-1.5">تفاصيل الشفت والمواعيد</label>
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className="input-field resize-none" />
         </div>
         {errorMsg && <div className="rounded-xl bg-error-50 px-4 py-2 text-xs font-bold text-error-700">{errorMsg}</div>}
         <button onClick={handleSave} disabled={saving || !title.trim()} className="btn-primary w-full">
-          {saving ? 'جاري الحفظ...' : 'حفظ الوظيفة'}
+          {saving ? 'جاري الحفظ...' : 'حفظ الشفت'}
         </button>
       </div>
     </Modal>
@@ -1080,10 +1096,11 @@ function JobEditModal({
 
 // ============ CATEGORIES ============
 const ICON_EMOJIS: Record<string, string> = {
-  Laptop: '💻',
+  UtensilsCrossed: '☕',
   Briefcase: '💼',
-  UtensilsCrossed: '🍔',
-  Sparkles: '💄',
+  Sparkles: '✨',
+  Users: '🧑‍🍳',
+  Laptop: '💻',
   Camera: '📷',
   Wrench: '🔧',
   Tool: '🛠️',
@@ -1113,7 +1130,7 @@ function CategoriesSection() {
     setBusy(false);
 
     if (error) {
-      alert('تعذر تعديل التصنيف: ' + error.message);
+      alert('تعذر تعديل التخصص: ' + error.message);
       return;
     }
     await reload();
@@ -1121,14 +1138,14 @@ function CategoriesSection() {
   };
 
   const deleteCategory = async (id: string) => {
-    if (!confirm('حذف هذا التصنيف سيحذف جميع الخدمات بداخله. هل أنت متأكد؟')) return;
+    if (!confirm('حذف هذا التخصص سيحذف جميع المهارات بداخله. هل أنت متأكد؟')) return;
     setBusy(true);
     await supabase.from('services_catalog').delete().eq('category_id', id);
     const { error } = await supabase.from('categories').delete().eq('id', id);
     setBusy(false);
 
     if (error) {
-      alert('تعذر حذف التصنيف (قد يكون مرتبطاً بخدمات منشورة للمستخدمين): ' + error.message);
+      alert('تعذر حذف التخصص (قد يكون مرتبطاً بخبرات منشورة): ' + error.message);
       return;
     }
     await reload();
@@ -1142,7 +1159,7 @@ function CategoriesSection() {
     setBusy(false);
 
     if (error) {
-      alert('تعذر إضافة التصنيف: ' + error.message);
+      alert('تعذر إضافة التخصص: ' + error.message);
       return;
     }
     await reload();
@@ -1159,7 +1176,7 @@ function CategoriesSection() {
     setBusy(false);
 
     if (error) {
-      alert('تعذر إضافة الخدمة: ' + error.message);
+      alert('تعذر إضافة المهارة: ' + error.message);
       return;
     }
     setNewServiceName('');
@@ -1168,10 +1185,10 @@ function CategoriesSection() {
   };
 
   const deleteService = async (id: string) => {
-    if (!confirm('حذف هذه الخدمة؟')) return;
+    if (!confirm('حذف هذه المهارة؟')) return;
     const { error } = await supabase.from('services_catalog').delete().eq('id', id);
     if (error) {
-      alert('تعذر حذف الخدمة: ' + error.message);
+      alert('تعذر الحذف: ' + error.message);
       return;
     }
     await reload();
@@ -1180,36 +1197,36 @@ function CategoriesSection() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="font-bold text-slate-800">التصنيفات والخدمات ({categories.length})</h2>
+        <h2 className="font-bold text-slate-800">تخصصات المطاعم والكافيهات ({categories.length})</h2>
         <button onClick={() => setShowAdd(true)} className="btn-primary !py-2 !text-sm">
-          <Plus size={18} /> إضافة تصنيف
+          <Plus size={18} /> إضافة تخصص
         </button>
       </div>
 
       <div className="space-y-3">
         {categories.map((cat) => {
           const catServices = services.filter((s) => s.category_id === cat.id);
-          const emoji = ICON_EMOJIS[cat.icon_name] || '✨';
+          const emoji = ICON_EMOJIS[cat.icon_name] || '☕';
           return (
             <div key={cat.id} className="card p-4">
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
                   <span className="text-xl">{emoji}</span>
                   <span className="font-bold text-slate-800">{cat.name}</span>
-                  <span className="badge bg-slate-100 text-slate-500">{catServices.length} خدمة</span>
+                  <span className="badge bg-slate-100 text-slate-500">{catServices.length} مهارة</span>
                 </div>
                 <div className="flex gap-1.5">
                   <button
                     onClick={() => setEditing(cat)}
                     className="btn-ghost !bg-blue-50 !text-blue-600 !px-2.5 !py-1.5"
-                    title="تعديل التصنيف والأيقونة"
+                    title="تعديل التخصص والأيقونة"
                   >
                     <Edit3 size={16} />
                   </button>
                   <button
                     onClick={() => deleteCategory(cat.id)}
                     className="btn-ghost !bg-error-50 !text-error-600 !px-2.5 !py-1.5"
-                    title="حذف التصنيف"
+                    title="حذف التخصص"
                   >
                     <Trash2 size={16} />
                   </button>
@@ -1223,14 +1240,14 @@ function CategoriesSection() {
                     <button
                       onClick={() => deleteService(s.id)}
                       className="text-slate-400 hover:text-error-500 transition-colors"
-                      title="حذف الخدمة"
+                      title="حذف"
                     >
                       <X size={14} />
                     </button>
                   </span>
                 ))}
                 {catServices.length === 0 && (
-                  <span className="text-xs text-slate-400">لا توجد خدمات فرعية في هذا التصنيف بعد</span>
+                  <span className="text-xs text-slate-400">لا توجد مهارات فرعية في هذا التخصص بعد</span>
                 )}
               </div>
 
@@ -1240,7 +1257,7 @@ function CategoriesSection() {
                     type="text"
                     value={newServiceName}
                     onChange={(e) => setNewServiceName(e.target.value)}
-                    placeholder="اسم الخدمة الجديدة"
+                    placeholder="اسم المهارة / الدور الوظيفي"
                     className="input-field !py-2 !text-sm"
                     onKeyDown={(e) => e.key === 'Enter' && addService(cat.id)}
                     autoFocus
@@ -1261,7 +1278,7 @@ function CategoriesSection() {
                   onClick={() => { setShowAddService(cat.id); setNewServiceName(''); }}
                   className="mt-3 flex items-center gap-1 text-sm font-bold text-primary-600 hover:text-primary-700"
                 >
-                  <Plus size={16} /> إضافة خدمة
+                  <Plus size={16} /> إضافة مهارة فرعية
                 </button>
               )}
             </div>
@@ -1291,38 +1308,30 @@ function CategoryEditModal({
   saving?: boolean;
 }) {
   const [name, setName] = useState(category?.name || '');
-  const [icon, setIcon] = useState(category?.icon_name || 'Briefcase');
+  const [icon, setIcon] = useState(category?.icon_name || 'UtensilsCrossed');
 
   return (
-    <Modal title={category ? 'تعديل التصنيف والأيقونة' : 'إضافة تصنيف جديد'} onClose={onClose}>
+    <Modal title={category ? 'تعديل التخصص والأيقونة' : 'إضافة تخصص جديد'} onClose={onClose}>
       <div className="space-y-3">
         <div>
-          <label className="block text-sm font-bold text-slate-700 mb-1.5">اسم التصنيف</label>
+          <label className="block text-sm font-bold text-slate-700 mb-1.5">اسم التخصص</label>
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="مثال: الصيانة والكهرباء"
+            placeholder="مثال: الباريستا والمشروبات"
             className="input-field"
           />
         </div>
         <div>
           <label className="block text-sm font-bold text-slate-700 mb-1.5">الأيقونة</label>
           <select value={icon} onChange={(e) => setIcon(e.target.value)} className="input-field">
-            <option value="Laptop">💻 تقنية ورقمية</option>
-            <option value="Briefcase">💼 أعمال وإدارة</option>
-            <option value="UtensilsCrossed">🍔 مطاعم وضيافة</option>
-            <option value="Sparkles">💄 جمال وعناية</option>
-            <option value="Camera">📷 تصوير ومونتاج</option>
-            <option value="Wrench">🔧 صيانة وإصلاح</option>
-            <option value="Tool">🛠️ أدوات وحرف يدوية</option>
-            <option value="GraduationCap">🎓 تعليم وتدريب</option>
-            <option value="Car">🚗 سيارات وميكانيك</option>
-            <option value="Home">🏠 خدمات منزلية</option>
-            <option value="HeartPulse">🩺 صحة وطب</option>
-            <option value="Palette">🎨 تصميم وفنون</option>
-            <option value="Truck">🚚 نقل وتوصيل</option>
-            <option value="ShoppingBag">🛍️ تسوق وتجارة</option>
+            <option value="UtensilsCrossed">☕ باريستا ومطاعم</option>
+            <option value="Users">🧑‍🍳 طهاة ومساعدو مطبخ</option>
+            <option value="Briefcase">💼 كاشير وإشراف</option>
+            <option value="Sparkles">✨ ضيافة وخدمة صالة</option>
+            <option value="Truck">🚚 توصيل وتموين</option>
+            <option value="ShoppingBag">🛍️ مبيعات واستقبال</option>
           </select>
         </div>
         <button
@@ -1381,7 +1390,10 @@ function CitiesSection() {
 
   return (
     <div className="space-y-4">
-      <h2 className="font-bold text-slate-800">إدارة المدن</h2>
+      <div className="flex items-center justify-between">
+        <h2 className="font-bold text-slate-800">النطاق الجغرافي ({DEFAULT_CITY})</h2>
+        <span className="badge bg-primary-50 text-primary-700">مفعّل حالياً: {DEFAULT_CITY} فقط</span>
+      </div>
 
       <div className="card p-4">
         <div className="flex gap-2">
@@ -1389,7 +1401,7 @@ function CitiesSection() {
             type="text"
             value={newCity}
             onChange={(e) => setNewCity(e.target.value)}
-            placeholder="اسم المدينة الجديدة"
+            placeholder="إضافة مدينة في قاعدة البيانات"
             className="input-field"
             onKeyDown={(e) => e.key === 'Enter' && addCity()}
           />
@@ -1431,11 +1443,22 @@ function CitiesSection() {
           </div>
         ))}
       </div>
+
+      <div className="card p-4">
+        <h3 className="text-sm font-bold text-slate-800 mb-3">أحياء {DEFAULT_CITY} المعتمدة في المنصة</h3>
+        <div className="flex flex-wrap gap-2">
+          {SANAA_DISTRICTS.map((dist) => (
+            <span key={dist} className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700">
+              {dist}
+            </span>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
 
-// ============ USERS (مع تعديل شامل لكل مستخدم وصلاحياته) ============
+// ============ USERS ============
 function UsersSection() {
   const { profile: currentAdmin } = useAuth();
   const { cities } = useStaticData();
@@ -1500,7 +1523,7 @@ function UsersSection() {
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="ابحث بالاسم، اسم المنشأة، البريد، أو الهاتف..."
+          placeholder="ابحث بالاسم، اسم المطعم/الكافيه، البريد، أو الهاتف..."
           className="input-field !pr-11"
         />
       </div>
@@ -1509,7 +1532,7 @@ function UsersSection() {
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-slate-500 text-right">
             <tr>
-              <th className="px-4 py-3 font-bold">الاسم</th>
+              <th className="px-4 py-3 font-bold">الاسم / المنشأة</th>
               <th className="px-4 py-3 font-bold hidden sm:table-cell">البريد / الهاتف</th>
               <th className="px-4 py-3 font-bold">النوع</th>
               <th className="px-4 py-3 font-bold">رصيد المحفظة</th>
@@ -1530,7 +1553,7 @@ function UsersSection() {
                         <img src={u.avatar_url} alt="" className="h-8 w-8 rounded-full object-cover" />
                       ) : (
                         <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-100 text-xs font-bold text-primary-700">
-                          {u.full_name.charAt(0)}
+                          {(u.business_name || u.full_name).charAt(0)}
                         </div>
                       )}
                       <div>
@@ -1555,19 +1578,11 @@ function UsersSection() {
                     <span className={`badge ${
                       accountType === 'business'
                         ? 'bg-indigo-50 text-indigo-700'
-                        : accountType === 'provider'
-                        ? 'bg-primary-50 text-primary-700'
-                        : accountType === 'client'
-                        ? 'bg-blue-50 text-blue-700'
-                        : 'bg-accent-50 text-accent-700'
+                        : 'bg-primary-50 text-primary-700'
                     }`}>
                       {accountType === 'business'
-                        ? 'منشأة / شركة'
-                        : accountType === 'provider'
-                        ? 'مقدم'
-                        : accountType === 'client'
-                        ? 'عميل'
-                        : 'مقدم وعميل'}
+                        ? 'مطعم / كافيه'
+                        : 'كادر ضيافة'}
                     </span>
                   </td>
                   <td className="px-4 py-3 font-black text-emerald-600">
@@ -1642,8 +1657,9 @@ function UserEditModal({
   const [fullName, setFullName] = useState(user.full_name || '');
   const [businessName, setBusinessName] = useState(user.business_name || '');
   const [phone, setPhone] = useState(user.phone || '');
-  const [city, setCity] = useState(user.city || '');
-  const [accountType, setAccountType] = useState(user.account_type || 'both');
+  const [city, setCity] = useState(user.city || DEFAULT_CITY);
+  const [district, setDistrict] = useState(user.district || '');
+  const [accountType, setAccountType] = useState(user.account_type === 'business' ? 'business' : 'individual');
   const [isVerified, setIsVerified] = useState(Boolean(user.is_verified || user.provider_verified));
   const [isAdmin, setIsAdmin] = useState(Boolean(user.is_admin));
   const [isDisabled, setIsDisabled] = useState(Boolean(user.is_disabled));
@@ -1665,7 +1681,8 @@ function UserEditModal({
         full_name: fullName.trim(),
         business_name: accountType === 'business' ? (businessName.trim() || null) : null,
         phone: phone.trim() || null,
-        city: city || null,
+        city: city || DEFAULT_CITY,
+        district: district.trim() || null,
         account_type: accountType,
         is_verified: isVerified,
         provider_verified: isVerified,
@@ -1686,7 +1703,7 @@ function UserEditModal({
   };
 
   return (
-    <Modal title="تعديل بيانات وصلاحيات المستخدم" onClose={onClose}>
+    <Modal title="تعديل بيانات وصلاحيات الحساب" onClose={onClose}>
       <div className="space-y-3">
         <div>
           <label className="block text-sm font-bold text-slate-700 mb-1">الاسم الكامل / المسؤول *</label>
@@ -1695,7 +1712,7 @@ function UserEditModal({
 
         {accountType === 'business' && (
           <div>
-            <label className="block text-sm font-bold text-slate-700 mb-1">اسم المنشأة / الشركة</label>
+            <label className="block text-sm font-bold text-slate-700 mb-1">اسم المطعم / الكافيه</label>
             <input type="text" value={businessName} onChange={(e) => setBusinessName(e.target.value)} className="input-field" />
           </div>
         )}
@@ -1704,24 +1721,34 @@ function UserEditModal({
           <div>
             <label className="block text-sm font-bold text-slate-700 mb-1">نوع الحساب</label>
             <select value={accountType} onChange={(e) => setAccountType(e.target.value)} className="input-field">
-              <option value="both">مقدم وعميل (فرد)</option>
-              <option value="provider">مقدم خدمة</option>
-              <option value="client">عميل</option>
-              <option value="business">منشأة / شركة</option>
+              <option value="individual">باحث عن شفت / كادر ضيافة</option>
+              <option value="business">مطعم / كافيه / منشأة</option>
             </select>
           </div>
           <div>
             <label className="block text-sm font-bold text-slate-700 mb-1">المدينة</label>
             <select value={city} onChange={(e) => setCity(e.target.value)} className="input-field">
-              <option value="">غير محدد</option>
-              {cities.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+              {cities.length > 0 ? (
+                cities.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)
+              ) : (
+                <option value={DEFAULT_CITY}>{DEFAULT_CITY}</option>
+              )}
             </select>
           </div>
         </div>
 
-        <div>
-          <label className="block text-sm font-bold text-slate-700 mb-1">رقم الهاتف</label>
-          <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="input-field" dir="ltr" />
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1">الحي</label>
+            <select value={district} onChange={(e) => setDistrict(e.target.value)} className="input-field">
+              <option value="">غير محدد</option>
+              {SANAA_DISTRICTS.map((d) => <option key={d} value={d}>{d}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-1">رقم الهاتف</label>
+            <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className="input-field" dir="ltr" />
+          </div>
         </div>
 
         <div>
@@ -1758,7 +1785,7 @@ function UserEditModal({
   );
 }
 
-// ============ PROVIDERS ============
+// ============ PROVIDERS (كوادر الضيافة) ============
 function ProvidersSection() {
   const [providers, setProviders] = useState<(Profile & { is_verified?: boolean; verification_status?: string })[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1796,9 +1823,9 @@ function ProvidersSection() {
     await supabase.from('notifications').insert({
       user_id: id,
       type: 'system',
-      title: verified ? 'تم قبول وتوثيق حسابك كمقدم خدمة ✓' : 'تم رفض طلب اعتماد مقدم الخدمة',
+      title: verified ? 'تم قبول وتوثيق ملفك ككادر ضيافة ✓' : 'تم رفض طلب اعتماد الملف',
       body: verified
-        ? 'تم اعتماد حسابك وتفعيل شارة (موثق) بجانب اسمك في المنصة.'
+        ? 'تم اعتماد ملفك وتفعيل شارة (موثق) بجانب اسمك لزيادة فرص قبولك في شفتات المطاعم والكافيهات.'
         : 'يرجى مراجعة بيانات ملفك الشخصي وإعادة المحاولة.',
       link: '/profile',
     });
@@ -1823,7 +1850,7 @@ function ProvidersSection() {
           {[
             { key: 'all', label: 'الكل' },
             { key: 'pending', label: 'بانتظار الموافقة' },
-            { key: 'approved', label: 'موافق عليه' },
+            { key: 'approved', label: 'معتمد' },
             { key: 'rejected', label: 'مرفوض' },
           ].map((f) => (
             <button
@@ -1865,13 +1892,13 @@ function ProvidersSection() {
                 </div>
                 <p className="text-sm text-slate-500 truncate" dir="ltr">{p.email}</p>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
-                  <span className="text-xs text-slate-400">{p.city || 'غير محدد'}</span>
+                  <span className="text-xs text-slate-400">{p.city || DEFAULT_CITY}</span>
                   <span className={`badge ${
                     p.provider_status === 'approved' ? 'bg-success-100 text-success-700' :
                     p.provider_status === 'pending' ? 'bg-accent-100 text-accent-700' :
                     'bg-error-100 text-error-700'
                   }`}>
-                    {p.provider_status === 'approved' ? 'موافق عليه' : p.provider_status === 'pending' ? 'بانتظار' : 'مرفوض'}
+                    {p.provider_status === 'approved' ? 'معتمد' : p.provider_status === 'pending' ? 'بانتظار' : 'مرفوض'}
                   </span>
                 </div>
                 {p.bio && <p className="text-xs text-slate-400 mt-1 line-clamp-2">{p.bio}</p>}
@@ -1880,7 +1907,7 @@ function ProvidersSection() {
             <div className="mt-3 flex gap-2">
               {p.provider_status !== 'approved' && (
                 <button onClick={() => updateStatus(p.id, 'approved', true)} className="btn-primary !py-2 !text-xs flex-1">
-                  <CheckCircle size={16} /> قبول وتوثيق
+                  <CheckCircle size={16} /> اعتماد وتوثيق
                 </button>
               )}
               {p.provider_status !== 'rejected' && (
@@ -1888,13 +1915,13 @@ function ProvidersSection() {
                   <XCircle size={16} /> رفض
                 </button>
               )}
-              <Link to={`/listings?provider=${p.id}`} className="btn-ghost !bg-slate-100 !py-2 !text-xs">
-                <Package size={16} /> الخدمات
+              <Link to={`/services?provider=${p.id}`} className="btn-ghost !bg-slate-100 !py-2 !text-xs">
+                <Package size={16} /> الخبرات
               </Link>
             </div>
           </div>
         ))}
-        {filtered.length === 0 && <EmptyState text="لا يوجد مقدمو خدمات" />}
+        {filtered.length === 0 && <EmptyState text="لا يوجد كوادر مسجلون" />}
       </div>
     </div>
   );
@@ -1950,7 +1977,7 @@ function VerificationsSection() {
 
   const openIdPreview = async (p: VerifiableProfile) => {
     if (!p.id_front_url && !p.id_back_url) {
-      alert('لم يقم مقدم الخدمة برفع صور البطاقة الشخصية بعد.');
+      alert('لم يقم الكادر برفع صور البطاقة الشخصية بعد.');
       return;
     }
 
@@ -1998,7 +2025,7 @@ function VerificationsSection() {
       user_id: p.id,
       type: 'system',
       title: 'تم توثيق حسابك بنجاح ✓',
-      body: 'مبارك! تم التحقق من هويتك وتفعيل شارة (موثق) بجانب اسمك لزيادة ثقة أصحاب المطاعم والعملاء.',
+      body: 'مبارك! تم التحقق من بطاقتك الشخصية وتفعيل شارة (موثق) بجانب اسمك لزيادة ثقة أصحاب المطاعم والكافيهات.',
       link: '/profile',
     });
 
@@ -2092,7 +2119,7 @@ function VerificationsSection() {
               </div>
 
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
-                <span>المدينة: {p.city || 'غير محدد'} {p.district ? `- ${p.district}` : ''}</span>
+                <span>الموقع: {p.city || DEFAULT_CITY} {p.district ? `- ${p.district}` : ''}</span>
                 {p.phone && <span dir="ltr">{p.phone}</span>}
                 {typeof p.experience_years === 'number' && p.experience_years > 0 && (
                   <span>الخبرة: {p.experience_years} سنوات</span>
@@ -2158,7 +2185,7 @@ function VerificationsSection() {
               <div>
                 <h3 className="text-lg font-black text-slate-800">فحص البطاقة الشخصية: {viewingDocs.profile.full_name}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {viewingDocs.profile.city || ''} • {viewingDocs.profile.phone || ''}
+                  {viewingDocs.profile.city || DEFAULT_CITY} • {viewingDocs.profile.phone || ''}
                 </p>
               </div>
               <button onClick={() => setViewingDocs(null)} className="text-slate-400 hover:text-slate-600">
@@ -2224,11 +2251,11 @@ function VerificationsSection() {
         >
           <div className="space-y-4">
             <p className="text-sm text-slate-600">
-              مقدم الخدمة: <strong className="text-slate-800">{rejectTarget.full_name}</strong>
+              الكادر: <strong className="text-slate-800">{rejectTarget.full_name}</strong>
             </p>
             <div>
               <label className="block text-sm font-bold text-slate-700 mb-1.5">
-                سبب الرفض (سيصل كإشعار لمقدم الخدمة لإعادة التصوير) *
+                سبب الرفض (سيصل كإشعار لصاحب الحساب لإعادة التصوير) *
               </label>
               <textarea
                 value={rejectReason}
@@ -2338,7 +2365,7 @@ function OrdersSection() {
         type="text"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        placeholder="بحث برقم الطلب، اسم الخدمة، العميل، أو مقدم الخدمة..."
+        placeholder="بحث برقم الطلب، اسم الشفت/الخدمة، المنشأة، أو الكادر..."
         className="input-field"
       />
 
@@ -2369,15 +2396,15 @@ function OrdersSection() {
           <div key={o.id} className="card p-4">
             <div className="flex flex-col sm:flex-row sm:items-center gap-3">
               <div className="flex-1 min-w-0">
-                <p className="font-bold text-slate-800 truncate">{o.listing?.service_name || 'خدمة'}</p>
+                <p className="font-bold text-slate-800 truncate">{o.listing?.service_name || 'طلب شفت'}</p>
                 <p className="text-sm text-slate-500">
-                  العميل: {o.client?.full_name} ← مقدم الخدمة: {o.provider?.full_name}
+                  الطالب: {(o.client as any)?.business_name || o.client?.full_name} ← الكادر: {o.provider?.full_name}
                 </p>
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
                   <span className={`badge ${STATUS_COLORS[o.status] || 'bg-slate-100 text-slate-600'}`}>
                     {STATUS_LABELS[o.status] || o.status}
                   </span>
-                  <span className="text-xs text-slate-400">{new Date(o.created_at).toLocaleDateString('ar-EG')}</span>
+                  <span className="text-xs text-slate-400">{new Date(o.created_at).toLocaleDateString('ar-YE')}</span>
                   <span className="text-xs font-bold text-primary-600">{formatYER(o.service_price)} ر.ي</span>
                 </div>
               </div>
@@ -2417,7 +2444,7 @@ function OrdersSection() {
   );
 }
 
-// ============ REVIEWS (إدارة التقييمات وحذفها) ============
+// ============ REVIEWS ============
 function ReviewsSection() {
   const [reviews, setReviews] = useState<(Review & { listing?: { service_name: string } })[]>([]);
   const [loading, setLoading] = useState(true);
@@ -2472,7 +2499,7 @@ function ReviewsSection() {
                   )}
                 </div>
                 {rev.comment && <p className="text-sm text-slate-600">{rev.comment}</p>}
-                <p className="text-xs text-slate-400">{new Date(rev.created_at).toLocaleDateString('ar-EG')}</p>
+                <p className="text-xs text-slate-400">{new Date(rev.created_at).toLocaleDateString('ar-YE')}</p>
               </div>
               <button
                 onClick={() => deleteReview(rev.id)}
@@ -2681,15 +2708,15 @@ function DisputesSection() {
 
   const STATUS_LABELS: Record<string, string> = {
     open: 'مفتوح', under_review: 'قيد المراجعة',
-    resolved_customer: 'حُل لصالح العميل', resolved_provider: 'حُل لصالح مقدم الخدمة',
+    resolved_customer: 'حُل لصالح المنشأة / الطالب', resolved_provider: 'حُل لصالح الكادر',
     resolved_partial: 'حل جزئي',
   };
 
   const STAGE_LABELS: Record<string, string> = {
-    new: 'بعد إنشاء الطلب مباشرة (قبل قبول مقدم الخدمة)',
-    in_progress: 'أثناء تنفيذ الخدمة (قيد التنفيذ)',
-    provider_completed: 'بعد إعلان مقدم الخدمة إنجاز العمل',
-    awaiting_customer_confirmation: 'بعد تسليم الخدمة (بانتظار تأكيد العميل)',
+    new: 'بعد إنشاء الطلب مباشرة (قبل قبول الكادر)',
+    in_progress: 'أثناء تنفيذ الشفت (قيد التنفيذ)',
+    provider_completed: 'بعد إعلان الكادر إنجاز الشفت',
+    awaiting_customer_confirmation: 'بعد التسليم (بانتظار تأكيد المنشأة / الطالب)',
     completed: 'بعد اكتمال الطلب',
     cancelled: 'بعد إلغاء الطلب',
     confirmation_expired: 'بعد انتهاء مهلة التأكيد',
@@ -2697,7 +2724,7 @@ function DisputesSection() {
 
   const formatDateTime = (dateStr?: string | null) => {
     if (!dateStr) return 'غير مسجل';
-    return new Date(dateStr).toLocaleString('ar-EG', {
+    return new Date(dateStr).toLocaleString('ar-YE', {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
@@ -2723,7 +2750,7 @@ function DisputesSection() {
       acceptedAt: acceptedLog?.created_at || null,
       deliveredAt: deliveredLog?.created_at || null,
       stageLabel: STAGE_LABELS[previousStageKey] || previousStageKey,
-      openerRole: isOpenedByProvider ? 'مقدم الخدمة' : isOpenedByClient ? 'العميل' : 'طرف في الطلب',
+      openerRole: isOpenedByProvider ? 'الكادر' : isOpenedByClient ? 'المنشأة / الطالب' : 'طرف في الطلب',
       isOpenedByProvider,
     };
   };
@@ -2766,18 +2793,18 @@ function DisputesSection() {
 
                   <div className="rounded-xl bg-slate-50 p-3 text-sm space-y-1.5 border border-slate-100">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-slate-700">الخدمة:</span>
+                      <span className="font-bold text-slate-700">البند:</span>
                       <span className="text-slate-800">{d.order?.listing?.service_name || 'غير محدد'}</span>
                       {categoryName && (
                         <span className="badge bg-primary-100 text-primary-700">
-                          النوع: {categoryName}
+                          التخصص: {categoryName}
                         </span>
                       )}
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
-                      <span><strong className="text-slate-700">العميل:</strong> {d.order?.client?.full_name || 'غير محدد'}</span>
-                      <span><strong className="text-slate-700">مقدم الخدمة:</strong> {d.order?.provider?.full_name || 'غير محدد'}</span>
-                      <span><strong className="text-slate-700">قيمة الطلب:</strong> {formatYER(d.order?.service_price || 0)} ريال</span>
+                      <span><strong className="text-slate-700">الطالب:</strong> {(d.order?.client as any)?.business_name || d.order?.client?.full_name || 'غير محدد'}</span>
+                      <span><strong className="text-slate-700">الكادر:</strong> {d.order?.provider?.full_name || 'غير محدد'}</span>
+                      <span><strong className="text-slate-700">قيمة الاتفاق:</strong> {formatYER(d.order?.service_price || 0)} ر.ي</span>
                     </div>
                     <p className="text-xs text-amber-700 font-medium pt-0.5">
                       مرحلة النزاع: {info.stageLabel}
@@ -2786,7 +2813,7 @@ function DisputesSection() {
 
                   {d.admin_resolution && (
                     <div className="rounded-xl bg-success-50/70 border border-success-100 p-3 mt-2">
-                      <p className="text-xs font-bold text-success-700">قرار الأدمن:</p>
+                      <p className="text-xs font-bold text-success-700">قرار الإدارة:</p>
                       <p className="text-sm text-slate-700">{d.admin_resolution}</p>
                     </div>
                   )}
@@ -2907,23 +2934,23 @@ function DisputesSection() {
               <div className="rounded-2xl bg-slate-50 border border-slate-100 p-4 space-y-2">
                 <h4 className="text-sm font-black text-slate-800 flex items-center gap-2">
                   <Package size={16} className="text-primary-600" />
-                  بيانات الخدمة والطلب
+                  بيانات الطلب والشفت
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
                   <p className="text-slate-600">
-                    <span className="font-bold text-slate-700">اسم الخدمة:</span> {listing?.service_name || 'غير محدد'}
+                    <span className="font-bold text-slate-700">البند:</span> {listing?.service_name || 'غير محدد'}
                   </p>
                   <p className="text-slate-600">
-                    <span className="font-bold text-slate-700">نوع / تصنيف الخدمة:</span>{' '}
+                    <span className="font-bold text-slate-700">التخصص:</span>{' '}
                     <span className="badge bg-primary-100 text-primary-700">
                       {listing?.category?.name || 'غير محدد'}
                     </span>
                   </p>
                   <p className="text-slate-600">
-                    <span className="font-bold text-slate-700">قيمة الخدمة:</span> {formatYER(selectedDispute.order?.service_price || 0)} ريال
+                    <span className="font-bold text-slate-700">قيمة الاتفاق:</span> {formatYER(selectedDispute.order?.service_price || 0)} ر.ي
                   </p>
                   <p className="text-slate-600">
-                    <span className="font-bold text-slate-700">مدينة الخدمة:</span> {listing?.city || orderCity || 'غير محدد'}
+                    <span className="font-bold text-slate-700">المدينة:</span> {listing?.city || orderCity || DEFAULT_CITY}
                   </p>
                 </div>
               </div>
@@ -2931,14 +2958,14 @@ function DisputesSection() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className={`rounded-2xl border p-4 space-y-2 ${!info.isOpenedByProvider ? 'border-blue-300 bg-blue-50/40' : 'border-slate-200 bg-white'}`}>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-black text-blue-700 bg-blue-100 px-2.5 py-0.5 rounded-full">بيانات العميل</span>
+                    <span className="text-xs font-black text-blue-700 bg-blue-100 px-2.5 py-0.5 rounded-full">بيانات المنشأة / الطالب</span>
                     {!info.isOpenedByProvider && (
                       <span className="text-[11px] font-bold text-error-600">• فاتح النزاع</span>
                     )}
                   </div>
                   <p className="font-bold text-slate-800 flex items-center gap-1.5 text-sm">
                     <User size={15} className="text-slate-400" />
-                    {client?.full_name || 'غير متوفر'}
+                    {(client as any)?.business_name || client?.full_name || 'غير متوفر'}
                   </p>
                   <p className="text-xs text-slate-600 flex items-center gap-1.5" dir="ltr">
                     <Mail size={14} className="text-slate-400 shrink-0" />
@@ -2950,13 +2977,13 @@ function DisputesSection() {
                   </p>
                   <p className="text-xs text-slate-500 flex items-center gap-1.5">
                     <MapPin size={14} className="text-slate-400 shrink-0" />
-                    <span>{client?.city || orderCity || listing?.city || 'المدينة غير محددة'}</span>
+                    <span>{client?.city || orderCity || listing?.city || DEFAULT_CITY}</span>
                   </p>
                 </div>
 
                 <div className={`rounded-2xl border p-4 space-y-2 ${info.isOpenedByProvider ? 'border-purple-300 bg-purple-50/40' : 'border-slate-200 bg-white'}`}>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-black text-purple-700 bg-purple-100 px-2.5 py-0.5 rounded-full">بيانات مقدم الخدمة</span>
+                    <span className="text-xs font-black text-purple-700 bg-purple-100 px-2.5 py-0.5 rounded-full">بيانات الكادر</span>
                     {info.isOpenedByProvider && (
                       <span className="text-[11px] font-bold text-error-600">• فاتح النزاع</span>
                     )}
@@ -2975,7 +3002,7 @@ function DisputesSection() {
                   </p>
                   <p className="text-xs text-slate-500 flex items-center gap-1.5">
                     <MapPin size={14} className="text-slate-400 shrink-0" />
-                    <span>{provider?.city || listing?.city || orderCity || 'المدينة غير محددة'}</span>
+                    <span>{provider?.city || listing?.city || orderCity || DEFAULT_CITY}</span>
                   </p>
                 </div>
               </div>
@@ -2983,31 +3010,31 @@ function DisputesSection() {
               <div className="rounded-2xl border border-slate-200 p-4 space-y-3">
                 <h4 className="text-sm font-black text-slate-800 flex items-center gap-2">
                   <Clock size={16} className="text-primary-600" />
-                  الخط الزمني للخدمة والطلب والنزاع
+                  الخط الزمني للطلب والنزاع
                 </h4>
 
                 <div className="space-y-2.5 text-xs border-r-2 border-primary-200 pr-3 mr-1">
                   <div>
-                    <p className="font-bold text-slate-700">1. تاريخ ووقت نشر الخدمة في المنصة</p>
+                    <p className="font-bold text-slate-700">1. تاريخ ووقت النشر في المنصة</p>
                     <p className="text-slate-500">{formatDateTime(listing?.created_at)}</p>
                   </div>
 
                   <div>
-                    <p className="font-bold text-slate-700">2. تاريخ ووقت طلب العميل للخدمة</p>
+                    <p className="font-bold text-slate-700">2. تاريخ ووقت إنشاء الطلب</p>
                     <p className="text-slate-500">{formatDateTime(selectedDispute.order?.created_at)}</p>
                   </div>
 
                   <div>
-                    <p className="font-bold text-slate-700">3. تاريخ ووقت قبول مقدم الخدمة للطلب</p>
+                    <p className="font-bold text-slate-700">3. تاريخ ووقت قبول الكادر للطلب</p>
                     <p className="text-slate-500">
                       {info.acceptedAt ? formatDateTime(info.acceptedAt) : 'لم يُسجل قبول'}
                     </p>
                   </div>
 
                   <div>
-                    <p className="font-bold text-slate-700">4. تاريخ ووقت تسليم الخدمة</p>
+                    <p className="font-bold text-slate-700">4. تاريخ ووقت إتمام الشفت</p>
                     <p className="text-slate-500">
-                      {info.deliveredAt ? formatDateTime(info.deliveredAt) : 'لم يتم التسليم بعد'}
+                      {info.deliveredAt ? formatDateTime(info.deliveredAt) : 'لم يتم الإتمام بعد'}
                     </p>
                   </div>
 
@@ -3060,8 +3087,8 @@ function DisputesSection() {
                   className="input-field"
                 >
                   <option value="">اختر القرار...</option>
-                  <option value="resolved_customer">لصالح العميل (إلغاء/استرداد)</option>
-                  <option value="resolved_provider">لصالح مقدم الخدمة (إكتمال)</option>
+                  <option value="resolved_customer">لصالح المنشأة / الطالب (إلغاء/استرداد)</option>
+                  <option value="resolved_provider">لصالح الكادر (اكتمال وصرف المستحقات)</option>
                   <option value="resolved_partial">حل جزئي</option>
                 </select>
               </div>
@@ -3089,7 +3116,7 @@ function DisputesSection() {
   );
 }
 
-// ============ FINANCE, COMMISSIONS & WALLETS (مع تعديل الرصيد يدوياً ونسب العمولات) ============
+// ============ FINANCE, COMMISSIONS & WALLETS ============
 function FinanceSection() {
   const [tab, setTab] = useState<'overview' | 'wallets' | 'transactions'>('overview');
   const [walletSearch, setWalletSearch] = useState('');
@@ -3109,7 +3136,6 @@ function FinanceSection() {
   const [transactions, setTransactions] = useState<any[]>([]);
   const [profiles, setProfiles] = useState<any[]>([]);
 
-  // تعديل رصيد محفظة مستخدم يدوياً
   const [adjustWalletUser, setAdjustWalletUser] = useState<any | null>(null);
   const [adjustType, setAdjustType] = useState<'deposit' | 'withdrawal'>('deposit');
   const [adjustAmount, setAdjustAmount] = useState('');
@@ -3246,7 +3272,7 @@ function FinanceSection() {
   };
 
   const getTxTypeLabel = (type: string) => {
-    const types: Record<string, string> = { deposit: 'إيداع', withdrawal: 'سحب', payment: 'دفع لخدمة', refund: 'استرداد', commission: 'عمولة للمنصة' };
+    const types: Record<string, string> = { deposit: 'إيداع', withdrawal: 'سحب', payment: 'دفع لشفت/خدمة', refund: 'استرداد', commission: 'عمولة مِهرة' };
     return types[type] || type;
   };
 
@@ -3298,7 +3324,7 @@ function FinanceSection() {
                 <TrendingUp size={22} className="text-white" />
               </div>
               <p className="text-xl font-black text-slate-800">{formatYER(stats.mahraRevenue)}</p>
-              <p className="text-sm text-slate-500">أرباح مَهَرَة المكتملة</p>
+              <p className="text-sm text-slate-500">أرباح مِهرة المكتملة</p>
             </div>
             <div className="card p-5">
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-blue-600 mb-3">
@@ -3313,7 +3339,7 @@ function FinanceSection() {
             <h3 className="font-bold text-slate-800 mb-4">إعدادات نسب العمولة والحد الأدنى</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">نسبة عمولة العميل (%)</label>
+                <label className="block text-sm font-bold text-slate-700 mb-2">نسبة عمولة المنشأة / الطالب (%)</label>
                 <input
                   type="number"
                   min="0"
@@ -3325,7 +3351,7 @@ function FinanceSection() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">نسبة عمولة مقدم الخدمة (%)</label>
+                <label className="block text-sm font-bold text-slate-700 mb-2">نسبة عمولة الكادر (%)</label>
                 <input
                   type="number"
                   min="0"
@@ -3337,7 +3363,7 @@ function FinanceSection() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">الحد الأدنى لعمولة العميل (ر.ي)</label>
+                <label className="block text-sm font-bold text-slate-700 mb-2">الحد الأدنى لعمولة المنشأة (ر.ي)</label>
                 <input
                   type="number"
                   min="0"
@@ -3347,7 +3373,7 @@ function FinanceSection() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">الحد الأدنى لعمولة مقدم الخدمة (ر.ي)</label>
+                <label className="block text-sm font-bold text-slate-700 mb-2">الحد الأدنى لعمولة الكادر (ر.ي)</label>
                 <input
                   type="number"
                   min="0"
@@ -3377,7 +3403,7 @@ function FinanceSection() {
               type="text"
               value={walletSearch}
               onChange={(e) => setWalletSearch(e.target.value)}
-              placeholder="ابحث عن مستخدم لشحن أو خصم رصيد محفظته..."
+              placeholder="ابحث عن كادر أو مطعم/كافيه لشحن أو خصم رصيد محفظته..."
               className="input-field !pr-11"
             />
           </div>
@@ -3460,7 +3486,7 @@ function FinanceSection() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-slate-500 text-xs">
-                      {new Date(tx.created_at).toLocaleDateString('ar-EG')}
+                      {new Date(tx.created_at).toLocaleDateString('ar-YE')}
                     </td>
                   </tr>
                 );
@@ -3578,6 +3604,7 @@ function HomepageSection() {
             type="text"
             value={settings.hero_title}
             onChange={(e) => setSettings({ ...settings, hero_title: e.target.value })}
+            placeholder={`منصة الشفتات والأعمال الجزئية للمطاعم والكافيهات في ${DEFAULT_CITY}`}
             className="input-field"
           />
         </div>
@@ -3586,6 +3613,7 @@ function HomepageSection() {
           <textarea
             value={settings.hero_description}
             onChange={(e) => setSettings({ ...settings, hero_description: e.target.value })}
+            placeholder={`اربط مطعمك أو كافيهك بأفضل كوادر الضيافة في ${DEFAULT_CITY} خلال دقائق`}
             rows={3}
             className="input-field resize-none"
           />
@@ -3614,12 +3642,12 @@ function HomepageSection() {
       </div>
 
       <div className="card p-5">
-        <h3 className="font-bold text-slate-800 mb-2">الخدمات المميزة</h3>
+        <h3 className="font-bold text-slate-800 mb-2">الكوادر والخبرات المميزة</h3>
         <p className="text-sm text-slate-500">
-          للتحكم في الخدمات المميزة، اذهب إلى قسم الخدمات واضغط على أيقونة النجمة لتمييز أو إزالة تمييز أي خدمة.
+          للتحكم في البطاقات المميزة بالصفحة الرئيسية، اذهب إلى قسم «الخبرات والخدمات» واضغط على أيقونة النجمة لتمييز أو إزالة تمييز أي ملف.
         </p>
         <Link to="/admin/listings" className="btn-secondary !py-2 !text-sm mt-3 inline-flex">
-          إدارة الخدمات
+          إدارة الخبرات والخدمات
         </Link>
       </div>
     </div>
@@ -3667,13 +3695,13 @@ function NotificationsSection() {
 
   return (
     <div className="max-w-2xl space-y-4">
-      <h2 className="font-bold text-slate-800">إرسال إشعار لكل المستخدمين</h2>
+      <h2 className="font-bold text-slate-800">إرسال إشعار لكل المستخدمين في {DEFAULT_CITY}</h2>
 
       <div className="card p-5 space-y-4">
         <div className="flex items-start gap-3 rounded-xl bg-accent-50 px-4 py-3">
           <Megaphone size={20} className="text-accent-600 shrink-0 mt-0.5" />
           <p className="text-sm text-accent-700">
-            سيصل الإشعار لكل المستخدمين النشطين في المنصة دفعة واحدة بشكل آمن.
+            سيصل الإشعار لكل الكوادر والمطاعم والكافيهات النشطة في منصة مِهرة دفعة واحدة.
           </p>
         </div>
 
@@ -3683,7 +3711,7 @@ function NotificationsSection() {
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="مثال: تحديث جديد في المنصة"
+            placeholder="مثال: شفتات مسائية جديدة متاحة في حدة والسبعين"
             className="input-field"
             maxLength={100}
           />
@@ -3708,7 +3736,7 @@ function NotificationsSection() {
             type="text"
             value={link}
             onChange={(e) => setLink(e.target.value)}
-            placeholder="/services أو /orders"
+            placeholder="/jobs أو /talents"
             className="input-field"
             dir="ltr"
           />
@@ -3781,7 +3809,7 @@ function RecentBroadcasts() {
             <p className="text-sm font-bold text-slate-700">{b.title}</p>
             {b.body && <p className="text-xs text-slate-500 mt-1">{b.body}</p>}
             <p className="text-[10px] text-slate-400 mt-1">
-              {new Date(b.created_at).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' })}
+              {new Date(b.created_at).toLocaleString('ar-YE', { dateStyle: 'short', timeStyle: 'short' })}
             </p>
           </div>
         ))}

@@ -3,8 +3,8 @@ import { Home, Search, Briefcase, ClipboardList, MessageCircle, User } from 'luc
 
 const navItems = [
   { to: '/', label: 'الرئيسية', icon: Home },
-  { to: '/services', label: 'الخدمات', icon: Search },
-  { to: '/jobs', label: 'الوظائف', icon: Briefcase },
+  { to: '/jobs', label: 'الشفتات', icon: Briefcase },
+  { to: '/services', label: 'الخبرات', icon: Search },
   { to: '/orders', label: 'الطلبات', icon: ClipboardList },
   { to: '/messages', label: 'الرسائل', icon: MessageCircle },
   { to: '/profile', label: 'الملف', icon: User },
@@ -13,7 +13,7 @@ const navItems = [
 export default function BottomNav() {
   const location = useLocation();
 
-  // Hide bottom nav on admin pages and auth pages
+  // إخفاء شريط التنقل السفلي في صفحات الإدارة وتسجيل الدخول
   if (location.pathname.startsWith('/admin') || location.pathname.startsWith('/auth')) {
     return null;
   }

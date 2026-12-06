@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { subscribeToPushNotifications } from '@/lib/pushNotifications';
+import { DEFAULT_CITY } from '@/types';
 import type { Profile } from '@/types';
 
 interface AuthContextValue {
@@ -24,6 +25,7 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 function clearPendingSignupStorage() {
   localStorage.removeItem('pending_account_type');
+  localStorage.removeItem('pending_city');
   localStorage.removeItem('pending_business_name');
   localStorage.removeItem('pending_business_type');
 }
@@ -135,6 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const rawPendingType = localStorage.getItem('pending_account_type');
       const validPendingType =
         rawPendingType === 'business' || rawPendingType === 'individual' ? rawPendingType : null;
+      const pendingCity = localStorage.getItem('pending_city') || DEFAULT_CITY;
       const pendingBusinessName = localStorage.getItem('pending_business_name');
       const pendingBusinessType = localStorage.getItem('pending_business_type');
 
@@ -159,6 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         const needsTypeUpdate = Boolean(validPendingType && typedProfile.account_type !== validPendingType);
+        const needsCityUpdate = typedProfile.city !== DEFAULT_CITY;
         const needsBusinessUpdate = Boolean(
           (validPendingType === 'business' || typedProfile.account_type === 'business') &&
             (pendingBusinessName || pendingBusinessType)
@@ -166,9 +170,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         let activeProfile: Profile = typedProfile;
 
-        if (needsTypeUpdate || needsBusinessUpdate) {
+        if (needsTypeUpdate || needsCityUpdate || needsBusinessUpdate) {
           const updates: Record<string, unknown> = {};
           if (needsTypeUpdate) updates.account_type = validPendingType;
+          if (needsCityUpdate) updates.city = DEFAULT_CITY;
           if (pendingBusinessName) updates.business_name = pendingBusinessName;
           if (pendingBusinessType) updates.business_type = pendingBusinessType;
 
@@ -202,7 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user.user_metadata?.full_name ||
         user.user_metadata?.name ||
         user.email?.split('@')[0] ||
-        'مستخدم جديد';
+        'مستخدم مِهرة';
 
       const { data: created, error: upsertError } = await supabase
         .from('profiles')
@@ -211,6 +216,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             auth_user_id: user.id,
             full_name: resolvedName,
             email: user.email,
+            city: pendingCity || DEFAULT_CITY,
             account_type: resolvedAccountType,
             ...(resolvedAccountType === 'business' && pendingBusinessName
               ? { business_name: pendingBusinessName }
@@ -278,7 +284,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email,
       password,
       options: {
-        data: { full_name: fullName, account_type: safeType },
+        data: { full_name: fullName, account_type: safeType, city: DEFAULT_CITY },
       },
     });
     return { error: error?.message || null };

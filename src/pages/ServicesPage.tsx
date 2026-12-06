@@ -1,25 +1,19 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Search, SlidersHorizontal, X, Inbox, ShieldCheck, Sparkles, Clock, AlertCircle
+  Search, SlidersHorizontal, X, Inbox, ShieldCheck, Sparkles, Clock, AlertCircle, MapPin
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStaticData } from '@/hooks/useStaticData';
+import { DEFAULT_CITY, SANAA_DISTRICTS, SHIFT_OPTIONS } from '@/types';
 import type { Listing } from '@/types';
 import ListingCard from '@/components/ListingCard';
-
-const SHIFT_OPTIONS = [
-  { id: 'morning', label: 'فترة صباحية' },
-  { id: 'evening', label: 'فترة مسائية' },
-  { id: 'full_day', label: 'دوام كامل' },
-  { id: 'urgent', label: 'طوارئ / فوري' },
-];
 
 export default function ServicesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { profile } = useAuth();
-  const { categories, cities, loading } = useStaticData();
+  const { categories, loading } = useStaticData();
   const [listings, setListings] = useState<Listing[]>([]);
   const [loadingListings, setLoadingListings] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -27,7 +21,7 @@ export default function ServicesPage() {
 
   const [search, setSearch] = useState(searchParams.get('q') || '');
   const [category, setCategory] = useState(searchParams.get('category') || '');
-  const [city, setCity] = useState(searchParams.get('city') || '');
+  const [selectedDistrict, setSelectedDistrict] = useState(searchParams.get('district') || '');
   const [minPrice, setMinPrice] = useState(searchParams.get('minPrice') || '');
   const [maxPrice, setMaxPrice] = useState(searchParams.get('maxPrice') || '');
   const [minRating, setMinRating] = useState(searchParams.get('minRating') || '');
@@ -41,7 +35,7 @@ export default function ServicesPage() {
   useEffect(() => {
     setSearch(searchParams.get('q') || '');
     setCategory(searchParams.get('category') || '');
-    setCity(searchParams.get('city') || '');
+    setSelectedDistrict(searchParams.get('district') || '');
     setMinPrice(searchParams.get('minPrice') || '');
     setMaxPrice(searchParams.get('maxPrice') || '');
     setMinRating(searchParams.get('minRating') || '');
@@ -58,6 +52,7 @@ export default function ServicesPage() {
       .from('listings')
       .select('*, category:categories(*), images:listing_images(*)')
       .eq('status', 'published')
+      .eq('city', DEFAULT_CITY)
       .order('featured', { ascending: false })
       .order('rating', { ascending: false });
 
@@ -70,7 +65,6 @@ export default function ServicesPage() {
       const cat = categories.find((c) => c.name === category);
       if (cat) query = query.eq('category_id', cat.id);
     }
-    if (city) query = query.eq('city', city);
 
     const parsedMin = Number(minPrice);
     if (minPrice !== '' && Number.isFinite(parsedMin) && parsedMin >= 0) {
@@ -89,7 +83,7 @@ export default function ServicesPage() {
 
     const { data, error } = await query.limit(80);
     if (error) {
-      setFetchError('تعذر تحميل قائمة الخدمات حالياً، يرجى المحاولة مرة أخرى.');
+      setFetchError('تعذر تحميل قائمة الكوادر والخبرات حالياً، يرجى المحاولة مرة أخرى.');
       setListings([]);
       setLoadingListings(false);
       return;
@@ -123,7 +117,7 @@ export default function ServicesPage() {
     }
 
     setLoadingListings(false);
-  }, [search, category, city, minPrice, maxPrice, minRating, categories]);
+  }, [search, category, minPrice, maxPrice, minRating, categories]);
 
   useEffect(() => {
     if (!loading) fetchListings();
@@ -142,7 +136,7 @@ export default function ServicesPage() {
         score += 35;
       }
 
-      // 2. التوفر الفوري للعمل
+      // 2. التوفر الفوري للشفتات
       if (provider.is_available_now !== false) {
         score += 25;
       }
@@ -152,25 +146,23 @@ export default function ServicesPage() {
         score += 10;
       }
 
-      // 4. القرب الجغرافي (المدينة والحي)
-      const targetCity = city || userProfile.city;
-      if (targetCity && (item.city === targetCity || provider.city === targetCity)) {
+      // 4. القرب الجغرافي داخل صنعاء (الحي / المنطقة)
+      if (item.city === DEFAULT_CITY || provider.city === DEFAULT_CITY) {
         score += 15;
       }
-      if (
-        userProfile.district &&
-        provider.district &&
-        String(provider.district).trim() === String(userProfile.district).trim()
-      ) {
+      const itemDistrict = String(item.district || provider.district || '').trim();
+      const targetDistrict = String(selectedDistrict || userProfile.district || '').trim();
+      if (targetDistrict && itemDistrict && itemDistrict === targetDistrict) {
         score += 15;
       }
 
-      // 5. مطابقة الوردية المطلوبة
-      if (
-        selectedShift &&
-        Array.isArray(provider.available_shifts) &&
-        provider.available_shifts.includes(selectedShift)
-      ) {
+      // 5. مطابقة الوردية / الشفت المطلوب
+      const itemShifts = Array.isArray(provider.available_shifts)
+        ? provider.available_shifts
+        : item.shift_type
+          ? [item.shift_type]
+          : [];
+      if (selectedShift && itemShifts.includes(selectedShift)) {
         score += 12;
       }
 
@@ -185,10 +177,10 @@ export default function ServicesPage() {
 
       return score;
     },
-    [city, profile, selectedShift]
+    [profile, selectedShift, selectedDistrict]
   );
 
-  // تطبيق فلاتر التوثيق/التوفر/الوردية وترتيب المطابقة الذكية
+  // تطبيق فلاتر التوثيق/التوفر/الحي/الشفت وترتيب المطابقة الذكية
   const displayedListings = useMemo(() => {
     const filtered = listings.filter((item) => {
       const provider = (item.provider || {}) as Record<string, any>;
@@ -197,22 +189,32 @@ export default function ServicesPage() {
 
       if (verifiedOnly && !isVerified) return false;
       if (availableOnly && !isAvailable) return false;
+
+      if (selectedDistrict) {
+        const itemDistrict = String(item.district || provider.district || '').trim();
+        if (itemDistrict !== selectedDistrict.trim()) return false;
+      }
+
       if (selectedShift) {
-        const shifts = Array.isArray(provider.available_shifts) ? provider.available_shifts : [];
+        const shifts = Array.isArray(provider.available_shifts)
+          ? [...provider.available_shifts]
+          : [];
+        if (item.shift_type) shifts.push(item.shift_type);
         if (!shifts.includes(selectedShift)) return false;
       }
+
       return true;
     });
 
     if (!smartSort) return filtered;
 
     return [...filtered].sort((a, b) => calculateSmartScore(b) - calculateSmartScore(a));
-  }, [listings, verifiedOnly, availableOnly, selectedShift, smartSort, calculateSmartScore]);
+  }, [listings, verifiedOnly, availableOnly, selectedDistrict, selectedShift, smartSort, calculateSmartScore]);
 
   const syncUrlParams = (overrides?: {
     q?: string;
     category?: string;
-    city?: string;
+    district?: string;
     minPrice?: string;
     maxPrice?: string;
     minRating?: string;
@@ -223,7 +225,7 @@ export default function ServicesPage() {
     const next = {
       q: overrides?.q !== undefined ? overrides.q : search,
       category: overrides?.category !== undefined ? overrides.category : category,
-      city: overrides?.city !== undefined ? overrides.city : city,
+      district: overrides?.district !== undefined ? overrides.district : selectedDistrict,
       minPrice: overrides?.minPrice !== undefined ? overrides.minPrice : minPrice,
       maxPrice: overrides?.maxPrice !== undefined ? overrides.maxPrice : maxPrice,
       minRating: overrides?.minRating !== undefined ? overrides.minRating : minRating,
@@ -235,7 +237,7 @@ export default function ServicesPage() {
     const params = new URLSearchParams();
     if (next.q.trim()) params.set('q', next.q.trim());
     if (next.category) params.set('category', next.category);
-    if (next.city) params.set('city', next.city);
+    if (next.district) params.set('district', next.district);
     if (next.minPrice) params.set('minPrice', next.minPrice);
     if (next.maxPrice) params.set('maxPrice', next.maxPrice);
     if (next.minRating) params.set('minRating', next.minRating);
@@ -270,7 +272,7 @@ export default function ServicesPage() {
   const clearFilters = () => {
     setSearch('');
     setCategory('');
-    setCity('');
+    setSelectedDistrict('');
     setMinPrice('');
     setMaxPrice('');
     setMinRating('');
@@ -283,7 +285,7 @@ export default function ServicesPage() {
 
   const activeFilters = [
     category,
-    city,
+    selectedDistrict,
     minPrice,
     maxPrice,
     minRating,
@@ -297,7 +299,13 @@ export default function ServicesPage() {
       {/* Header */}
       <div className="border-b border-slate-200 bg-white">
         <div className="mx-auto max-w-6xl px-4 py-6">
-          <h1 className="text-2xl font-black text-slate-800 mb-4">الخدمات</h1>
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <h1 className="text-2xl font-black text-slate-800">خبرات وكوادر الضيافة</h1>
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-3 py-1 text-xs font-bold text-primary-700">
+              <MapPin size={13} />
+              {DEFAULT_CITY}{selectedDistrict ? ` • حي ${selectedDistrict}` : ''}
+            </span>
+          </div>
 
           {/* Search + Filter toggle */}
           <div className="flex gap-2">
@@ -308,7 +316,7 @@ export default function ServicesPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && applyFilters()}
-                placeholder="ابحث عن خدمة..."
+                placeholder={`ابحث عن باريستا، كاشير، طباخ، نادل في ${DEFAULT_CITY}...`}
                 className="input-field !pr-11 !pl-9"
               />
               {search && (
@@ -380,7 +388,7 @@ export default function ServicesPage() {
               }`}
             >
               <span className={`h-2 w-2 rounded-full ${availableOnly ? 'bg-white' : 'bg-emerald-500'}`} />
-              متاحون الآن
+              متاحون للشفتات الآن
             </button>
 
             {activeFilters > 0 && (
@@ -438,23 +446,26 @@ export default function ServicesPage() {
             </div>
 
             <div className="space-y-4">
-              {/* Category */}
+              {/* District in Sanaa */}
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">التصنيف</label>
-                <select value={category} onChange={(e) => setCategory(e.target.value)} className="input-field">
-                  <option value="">كل التصنيفات</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.name}>{c.name}</option>
+                <label className="flex items-center gap-1.5 text-sm font-bold text-slate-700 mb-2">
+                  <MapPin size={15} className="text-primary-600" />
+                  الحي في {DEFAULT_CITY}
+                </label>
+                <select value={selectedDistrict} onChange={(e) => setSelectedDistrict(e.target.value)} className="input-field">
+                  <option value="">كل أحياء {DEFAULT_CITY}</option>
+                  {SANAA_DISTRICTS.map((dist) => (
+                    <option key={dist} value={dist}>حي {dist}</option>
                   ))}
                 </select>
               </div>
 
-              {/* City */}
+              {/* Category */}
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">المدينة</label>
-                <select value={city} onChange={(e) => setCity(e.target.value)} className="input-field">
-                  <option value="">كل المدن</option>
-                  {cities.map((c) => (
+                <label className="block text-sm font-bold text-slate-700 mb-2">التخصص / التصنيف</label>
+                <select value={category} onChange={(e) => setCategory(e.target.value)} className="input-field">
+                  <option value="">كل التخصصات</option>
+                  {categories.map((c) => (
                     <option key={c.id} value={c.name}>{c.name}</option>
                   ))}
                 </select>
@@ -464,19 +475,21 @@ export default function ServicesPage() {
               <div>
                 <label className="flex items-center gap-1.5 text-sm font-bold text-slate-700 mb-2">
                   <Clock size={15} className="text-primary-600" />
-                  وقت / وردية العمل
+                  وقت الشفت / الوردية
                 </label>
                 <select value={selectedShift} onChange={(e) => setSelectedShift(e.target.value)} className="input-field">
-                  <option value="">كل الأوقات</option>
+                  <option value="">كل الشفتات</option>
                   {SHIFT_OPTIONS.map((s) => (
-                    <option key={s.id} value={s.id}>{s.label}</option>
+                    <option key={s.value} value={s.value}>
+                      {s.label} ({s.timeHint})
+                    </option>
                   ))}
                 </select>
               </div>
 
               {/* Price */}
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">السعر (ر.ي)</label>
+                <label className="block text-sm font-bold text-slate-700 mb-2">أجر الشفت / السعر (ر.ي)</label>
                 <div className="flex gap-2">
                   <input type="number" min="0" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} placeholder="من" className="input-field" />
                   <input type="number" min="0" value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)} placeholder="إلى" className="input-field" />
@@ -523,11 +536,11 @@ export default function ServicesPage() {
 
         <div className="flex items-center justify-between mb-4">
           <p className="text-sm text-slate-500">
-            {loadingListings ? 'جاري التحميل...' : `${displayedListings.length} خدمة متاحة`}
+            {loadingListings ? 'جاري التحميل...' : `${displayedListings.length} عرض متاح في ${DEFAULT_CITY}`}
           </p>
           {smartSort && !loadingListings && displayedListings.length > 0 && (
             <span className="text-xs font-bold text-primary-600 flex items-center gap-1">
-              <Sparkles size={13} /> مرتبة حسب الأنسب لك
+              <Sparkles size={13} /> مرتبة حسب الأنسب لمنشأتك
             </span>
           )}
         </div>
@@ -550,8 +563,8 @@ export default function ServicesPage() {
             <div className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-100 mb-4">
               <Inbox size={32} className="text-slate-400" />
             </div>
-            <h3 className="text-lg font-bold text-slate-700 mb-1">لا توجد خدمات مطابقة</h3>
-            <p className="text-sm text-slate-400">جرّب تعديل الفلاتر أو البحث بكلمات أخرى</p>
+            <h3 className="text-lg font-bold text-slate-700 mb-1">لا توجد نتائج مطابقة في {DEFAULT_CITY}</h3>
+            <p className="text-sm text-slate-400">جرّب تعديل الفلاتر أو البحث بتخصص أو حي آخر</p>
             {activeFilters > 0 && (
               <button type="button" onClick={clearFilters} className="btn-ghost mt-4 !bg-slate-100">
                 مسح الفلاتر

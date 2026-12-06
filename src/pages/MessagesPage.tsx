@@ -5,13 +5,23 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Conversation, Message, Profile } from '@/types';
 
+type ExtendedProfile = Profile & {
+  business_name?: string | null;
+};
+
 type MessageWithSender = Message & {
   sender?: {
     id: string;
     full_name?: string | null;
+    business_name?: string | null;
     avatar_url?: string | null;
   };
 };
+
+function getDisplayName(user?: ExtendedProfile | null, fallback = 'مستخدم مِهرة'): string {
+  if (!user) return fallback;
+  return user.business_name?.trim() || user.full_name?.trim() || fallback;
+}
 
 export default function MessagesPage() {
   const { profile, session, loading } = useAuth();
@@ -55,7 +65,7 @@ export default function MessagesPage() {
       )
     );
 
-    const profilesMap = new Map<string, Profile>();
+    const profilesMap = new Map<string, ExtendedProfile>();
     if (userIds.length > 0) {
       const { data: publicProfilesData } = await supabase
         .from('public_profiles')
@@ -63,7 +73,7 @@ export default function MessagesPage() {
         .in('id', userIds);
 
       (publicProfilesData || []).forEach((p: Record<string, unknown>) => {
-        profilesMap.set(p.id as string, p as unknown as Profile);
+        profilesMap.set(p.id as string, p as unknown as ExtendedProfile);
       });
     }
 
@@ -122,7 +132,6 @@ export default function MessagesPage() {
 
     (async () => {
       try {
-        // البحث عن محادثة قائمة بين الطرفين أولاً
         const existingLocal = conversations.find(
           (c) =>
             (c.user1_id === profile.id && c.user2_id === toUserId) ||
@@ -151,7 +160,6 @@ export default function MessagesPage() {
           return;
         }
 
-        // إنشاء محادثة جديدة إذا لم تكن موجودة
         const { data: createdConv, error: createError } = await supabase
           .from('conversations')
           .insert({
@@ -239,7 +247,7 @@ export default function MessagesPage() {
     if (senderIds.length > 0) {
       const { data: sendersData } = await supabase
         .from('public_profiles')
-        .select('id, full_name, avatar_url')
+        .select('id, full_name, business_name, avatar_url')
         .in('id', senderIds);
 
       const sendersMap = new Map(
@@ -301,12 +309,14 @@ export default function MessagesPage() {
       return;
     }
 
+    const currentProfile = profile as ExtendedProfile;
     const sentMsg: MessageWithSender = {
       ...(data as Message),
       sender: {
         id: profile.id,
-        full_name: profile.full_name,
-        avatar_url: profile.avatar_url,
+        full_name: currentProfile.full_name,
+        business_name: currentProfile.business_name,
+        avatar_url: currentProfile.avatar_url,
       },
     };
 
@@ -334,17 +344,23 @@ export default function MessagesPage() {
 
   if (!session || !profile) return null;
 
-  const getOtherUser = (conv: Conversation): Profile | undefined => {
-    return conv.user1_id === profile.id ? conv.user2 : conv.user1;
+  const getOtherUser = (conv: Conversation): ExtendedProfile | undefined => {
+    return (conv.user1_id === profile.id ? conv.user2 : conv.user1) as ExtendedProfile | undefined;
   };
 
   const selectedConv = conversations.find((c) => c.id === selectedId);
   const otherUser = selectedConv ? getOtherUser(selectedConv) : undefined;
+  const otherDisplayName = getDisplayName(otherUser);
 
   const filteredConversations = conversations.filter((conv) => {
     if (!searchQuery.trim()) return true;
     const other = getOtherUser(conv);
-    return other?.full_name?.toLowerCase().includes(searchQuery.toLowerCase());
+    const q = searchQuery.toLowerCase();
+    return (
+      other?.full_name?.toLowerCase().includes(q) ||
+      other?.business_name?.toLowerCase().includes(q) ||
+      conv.listing?.service_name?.toLowerCase().includes(q)
+    );
   });
 
   const formatTime = (dateStr: string) => {
@@ -353,15 +369,15 @@ export default function MessagesPage() {
     const diffMs = now.getTime() - date.getTime();
     const diffHours = diffMs / (1000 * 60 * 60);
     if (diffHours < 24) {
-      return date.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+      return date.toLocaleTimeString('ar-YE', { hour: '2-digit', minute: '2-digit' });
     }
-    return date.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+    return date.toLocaleDateString('ar-YE', { day: 'numeric', month: 'short' });
   };
 
   return (
     <div className="pb-20 md:pb-8">
       <div className="mx-auto max-w-5xl px-4 py-6">
-        <h1 className="text-xl font-black text-slate-800 mb-4">الرسائل</h1>
+        <h1 className="text-xl font-black text-slate-800 mb-4">المراسلات والتنسيق</h1>
 
         {initializingDirectChat ? (
           <div className="card p-12 text-center">
@@ -373,7 +389,7 @@ export default function MessagesPage() {
             <MessageCircle size={48} className="mx-auto text-slate-300 mb-4" />
             <p className="text-slate-400 text-lg font-bold mb-1">لا توجد محادثات بعد</p>
             <p className="text-sm text-slate-400">
-              ابدأ بالتواصل مع مقدم الخدمة من صفحة الخدمة أو دليل الكفاءات
+              ابدأ بالتواصل مع المطاعم والكافيهات أو كوادر الضيافة في صنعاء من صفحة الشفتات أو الخبرات
             </p>
           </div>
         ) : (
@@ -387,7 +403,7 @@ export default function MessagesPage() {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="بحث في المحادثات..."
+                    placeholder="بحث بالاسم أو المنشأة..."
                     className="w-full bg-white rounded-lg pl-3 pr-10 py-2 text-sm focus:outline-none border-none shadow-sm"
                   />
                 </div>
@@ -400,6 +416,7 @@ export default function MessagesPage() {
                 ) : (
                   filteredConversations.map((conv) => {
                     const other = getOtherUser(conv);
+                    const displayName = getDisplayName(other);
                     const isActive = conv.id === selectedId;
                     const unreadCount = (conv as Conversation & { unreadCount?: number }).unreadCount || 0;
                     return (
@@ -417,7 +434,7 @@ export default function MessagesPage() {
                         {other?.avatar_url ? (
                           <img
                             src={other.avatar_url}
-                            alt={other.full_name}
+                            alt={displayName}
                             className="h-12 w-12 rounded-full object-cover shrink-0"
                             onError={(e) => {
                               e.currentTarget.style.display = 'none';
@@ -426,11 +443,11 @@ export default function MessagesPage() {
                           />
                         ) : null}
                         <div className={`flex h-12 w-12 items-center justify-center rounded-full bg-slate-200 text-slate-500 font-bold shrink-0 ${other?.avatar_url ? 'hidden' : ''}`}>
-                          {other?.full_name?.charAt(0) || '?'}
+                          {displayName.charAt(0) || '?'}
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-[15px] text-slate-800 truncate">{other?.full_name || 'مستخدم'}</span>
+                            <span className="font-bold text-[15px] text-slate-800 truncate">{displayName}</span>
                             {conv.lastMessage && (
                               <span className={`text-[11px] shrink-0 ${unreadCount > 0 ? 'text-[#00a884] font-bold' : 'text-slate-400'}`}>
                                 {formatTime(conv.lastMessage.created_at)}
@@ -444,7 +461,7 @@ export default function MessagesPage() {
                                   ? 'أنت: '
                                   : ''
                                 : ''}
-                              {conv.lastMessage?.body || conv.listing?.service_name || 'محادثة جديدة'}
+                              {conv.lastMessage?.body || conv.listing?.service_name || 'تنسيق شفت / خدمة'}
                             </p>
                             {unreadCount > 0 && (
                               <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#00a884] px-1.5 text-[11px] font-bold text-white shrink-0">
@@ -478,7 +495,7 @@ export default function MessagesPage() {
                   {otherUser?.avatar_url ? (
                     <img
                       src={otherUser.avatar_url}
-                      alt={otherUser.full_name}
+                      alt={otherDisplayName}
                       className="h-10 w-10 rounded-full object-cover"
                       onError={(e) => {
                         e.currentTarget.style.display = 'none';
@@ -487,10 +504,10 @@ export default function MessagesPage() {
                     />
                   ) : null}
                   <div className={`flex h-10 w-10 items-center justify-center rounded-full bg-slate-300 text-slate-600 font-bold ${otherUser?.avatar_url ? 'hidden' : ''}`}>
-                    {otherUser?.full_name?.charAt(0) || '?'}
+                    {otherDisplayName.charAt(0) || '?'}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="font-bold text-[15px] text-slate-800 truncate">{otherUser?.full_name}</p>
+                    <p className="font-bold text-[15px] text-slate-800 truncate">{otherDisplayName}</p>
                     {selectedConv?.listing && (
                       <p className="text-[12px] text-slate-500 truncate">{selectedConv.listing.service_name}</p>
                     )}
@@ -506,16 +523,16 @@ export default function MessagesPage() {
                   ) : messages.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-12 text-center mt-10">
                       <div className="bg-[#fff5c4] text-slate-700 text-xs px-4 py-2 rounded-lg shadow-sm">
-                        ابدأ بإرسال رسالتك الأولى الآن للتواصل المباشر.
+                        ابدأ المحادثة لتنسيق تفاصيل الشفت والموقع في صنعاء بكل وضوح.
                       </div>
                     </div>
                   ) : (
                     messages.map((msg) => {
                       const isMine = msg.sender_id === profile.id;
                       const senderName =
+                        msg.sender?.business_name ||
                         msg.sender?.full_name ||
-                        (isMine ? profile.full_name : otherUser?.full_name) ||
-                        'مستخدم';
+                        (isMine ? getDisplayName(profile as ExtendedProfile) : otherDisplayName);
 
                       return (
                         <div key={msg.id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
@@ -576,7 +593,7 @@ export default function MessagesPage() {
                         handleSend();
                       }
                     }}
-                    placeholder="اكتب رسالة..."
+                    placeholder="اكتب رسالتك لتنسيق الشفت أو العمل..."
                     className="flex-1 rounded-full px-4 py-2.5 text-sm focus:outline-none border-none shadow-sm"
                     dir="rtl"
                   />
@@ -593,8 +610,8 @@ export default function MessagesPage() {
             ) : (
               <div className="hidden md:flex flex-1 flex-col items-center justify-center text-center bg-[#efeae2]">
                 <MessageCircle size={56} className="text-slate-400/50 mb-4" />
-                <h2 className="text-2xl text-slate-600 font-light mb-2">مراسلات مَهَرَة</h2>
-                <p className="text-slate-500 text-sm">اختر محادثة لعرض الرسائل الفورية والتواصل المباشر</p>
+                <h2 className="text-2xl text-slate-600 font-light mb-2">مراسلات مِهرة</h2>
+                <p className="text-slate-500 text-sm">اختر محادثة للتنسيق المباشر بين المنشآت وكوادر الضيافة في صنعاء</p>
               </div>
             )}
           </div>
