@@ -12,6 +12,14 @@
 
 * {
   -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  max-width: 100%;
+  overflow-x: hidden;
 }
 
 html {
@@ -77,7 +85,8 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
 /* إخفاء علامة منصة Bolt */
 div[class*="bolt-badge"], a[href*="bolt.new"] {
-    display: none !important;
+  display: none !important;
 }

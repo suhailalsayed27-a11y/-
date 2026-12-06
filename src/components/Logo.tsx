@@ -13,7 +13,7 @@ export default function Logo({ className = '', showText = true, size = 'md' }: L
   const s = sizes[size];
 
   return (
-    <div className={`flex items-center gap-2.5 ${className}`}>
+    <div className={`flex items-center gap-2 sm:gap-2.5 min-w-0 ${className}`}>
       <div
         className={`${s.box} flex items-center justify-center rounded-2xl bg-white border border-slate-200/80 p-1.5 shadow-lg shadow-primary-600/10 shrink-0`}
       >
@@ -24,10 +24,13 @@ export default function Logo({ className = '', showText = true, size = 'md' }: L
         />
       </div>
       {showText && (
-        <div className="flex flex-col leading-none">
-          <span className={`${s.text} font-black text-slate-800`}>مِهرة</span>
-          <span className={`${s.sub} text-slate-500 font-bold mt-1`}>
+        <div className="flex flex-col leading-none min-w-0">
+          <span className={`${s.text} font-black text-slate-800 truncate`}>مِهرة</span>
+          <span className={`${s.sub} text-slate-500 font-bold mt-1 hidden sm:block truncate`}>
             شفتات المطاعم والكافيهات • صنعاء
+          </span>
+          <span className="text-[10px] text-primary-600 font-bold mt-0.5 sm:hidden">
+            صنعاء
           </span>
         </div>
       )}
