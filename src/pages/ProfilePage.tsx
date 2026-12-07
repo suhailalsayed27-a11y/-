@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  MapPin, LogOut, Plus, ClipboardList, Star, Shield, ShieldCheck, Phone, Briefcase,
+  MapPin, LogOut, Plus, ClipboardList, Star, ShieldCheck, Phone, Briefcase,
   Camera, X, CheckCircle, Loader2, AlertCircle, Wallet as WalletIcon,
   ArrowRightLeft, Edit3, Trash2, RefreshCw, IdCard, Upload, Clock,
   Building2, Users, MessageSquare, UserCheck, XCircle, Eye, EyeOff,
@@ -119,10 +119,16 @@ export default function ProfilePage() {
   const navigate = useNavigate();
 
   const isBusiness = (profile?.account_type as string) === 'business';
-  const [tab, setTab] = useState<Tab>('services');
-  const [mobileOpenTab, setMobileOpenTab] = useState<Tab | null>(null);
+  const [openSection, setOpenSection] = useState<Tab | null>(null);
   const [showBalance, setShowBalance] = useState<boolean>(false);
   const [shareCopied, setShareCopied] = useState<boolean>(false);
+
+  // مراجع التمرير الانسيابي والتنقل
+  const carouselRef = useRef<HTMLDivElement>(null);
+  const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const mobileEditSectionRef = useRef<HTMLDivElement>(null);
+  const desktopEditSectionRef = useRef<HTMLDivElement>(null);
+  const [scrollProgress, setScrollProgress] = useState<number>(0);
 
   const [myListings, setMyListings] = useState<UserListing[]>([]);
   const [myOrders, setMyOrders] = useState<Order[]>([]);
@@ -181,12 +187,6 @@ export default function ProfilePage() {
       navigate('/auth/signin', { state: { from: '/profile' } });
     }
   }, [session, loading, navigate]);
-
-  useEffect(() => {
-    if (profile && (profile.account_type as string) === 'business' && tab === 'services') {
-      setTab('jobs');
-    }
-  }, [profile, tab]);
 
   const fetchUserData = useCallback(async () => {
     if (!profile) return;
@@ -620,7 +620,6 @@ export default function ProfilePage() {
           .upload(avatarPath, avatarBuffer, { contentType: 'image/jpeg', upsert: true });
 
         if (avatarUploadErr) {
-          // مسار احتياطي إلى listing-images في حال عدم وجود حاوية avatars منفصلة
           uploadedBucket = 'listing-images';
           const fallbackPath = `${profile.id}/avatar-${Date.now()}.jpg`;
           const { error: fallbackErr } = await supabase.storage
@@ -707,13 +706,42 @@ export default function ProfilePage() {
     }
   };
 
-  const handleMobileCardToWallet = () => {
+  const handleGoToWallet = () => {
     navigate('/wallet');
   };
 
-  const toggleMobileSection = (targetTab: Tab) => {
-    setTab(targetTab);
-    setMobileOpenTab((prev) => (prev === targetTab ? null : targetTab));
+  const handleOpenPersonalInfo = () => {
+    setOpenSection('edit');
+    setTimeout(() => {
+      if (window.innerWidth >= 768) {
+        desktopEditSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        mobileEditSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 100);
+  };
+
+  const handleCarouselScroll = () => {
+    const el = carouselRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    if (maxScroll <= 0) {
+      setScrollProgress(0);
+      return;
+    }
+    const progress = Math.min(1, Math.max(0, Math.abs(el.scrollLeft) / maxScroll));
+    setScrollProgress(progress);
+  };
+
+  const scrollToCard = (index: number) => {
+    const target = cardRefs.current[index];
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    }
+  };
+
+  const toggleSection = (targetTab: Tab) => {
+    setOpenSection((prev) => (prev === targetTab ? null : targetTab));
   };
 
   if (loading) {
@@ -731,22 +759,6 @@ export default function ProfilePage() {
   const verificationStatus: string = pExtra.verification_status || (isVerified ? 'verified' : 'unverified');
   const displayName = (isBusiness ? (pExtra.business_name || profile.full_name) : profile.full_name) || 'مستخدم مِهرة';
 
-  const tabs: { key: Tab; label: string; count?: number }[] = isBusiness
-    ? [
-        { key: 'jobs', label: 'شفتات المنشأة', count: businessJobs.length },
-        { key: 'orders', label: 'طلبات الخدمات', count: myOrders.length },
-        { key: 'wallet', label: 'المحفظة' },
-        { key: 'edit', label: 'بيانات المنشأة' },
-      ]
-    : [
-        { key: 'services', label: 'خبراتي وخدماتي', count: myListings.length },
-        { key: 'jobs', label: 'طلبات الشفتات', count: myApplications.length },
-        { key: 'orders', label: 'الطلبات', count: myOrders.length },
-        { key: 'wallet', label: 'المحفظة' },
-        { key: 'reviews', label: 'التقييمات', count: myReviews.length },
-        { key: 'edit', label: 'الإعدادات والتوثيق' },
-      ];
-
   const getTxTypeLabel = (type: string) => {
     const types: Record<string, string> = {
       deposit: 'إيداع رصيد',
@@ -760,7 +772,14 @@ export default function ProfilePage() {
 
   const availableEditServices = services.filter((s) => s.category_id === editCategoryId);
 
-  // محتوى كل قسم مشترك بين الجوال والكمبيوتر بنفس المنطق وقاعدة البيانات
+  // حساب الحركة الانسيابية البطيئة لكل بطاقة في الجوال (0: المحفظة، 1: المعلومات الشخصية)
+  const walletCardScale = 1 - scrollProgress * 0.06;
+  const walletCardOpacity = 1 - scrollProgress * 0.22;
+  const infoCardScale = 0.94 + scrollProgress * 0.06;
+  const infoCardOpacity = 0.78 + scrollProgress * 0.22;
+  const activeCardIndex = scrollProgress < 0.5 ? 0 : 1;
+
+  // محتوى كل قسم مشترك بين الجوال واللابتوب بنفس المنطق وقاعدة البيانات
   const renderJobsSection = () => (
     <div>
       {isBusiness ? (
@@ -1452,8 +1471,8 @@ export default function ProfilePage() {
     </div>
   );
 
-  // عناصر القائمة المرتبة للجوال (مطابقة لفكرة الصورة الأولى)
-  const mobileMenuItems: {
+  // عناصر القائمة الموحدة للجوال واللابتوب
+  const menuItems: {
     key: Tab;
     label: string;
     subtitle?: string;
@@ -1538,407 +1557,391 @@ export default function ProfilePage() {
         },
       ];
 
-  return (
-    <div className="pb-24 md:pb-8 overflow-x-hidden">
-      {/* =========================================================
-          1. واجهة الجوال الحديثة (بطاقة رصيد علوية بتدرج الشعار + قائمة مرتبة)
-         ========================================================= */}
-      <div className="md:hidden mx-auto max-w-lg px-4 pt-4 space-y-4">
-        {/* بطاقة الرصيد في أعلى الصفحة بتدرج شعار مِهرة — تنقل مباشرة إلى /wallet */}
-        <div
-          onClick={handleMobileCardToWallet}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') handleMobileCardToWallet();
-          }}
-          className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#414998] via-primary-600 to-[#2d9dcc] p-5 text-white shadow-xl shadow-primary-900/20 active:scale-[0.99] transition-transform cursor-pointer select-none"
-        >
-          {/* نقش هندسي زخرفي في الزاوية السفلية */}
-          <div
-            className="pointer-events-none absolute -bottom-10 -left-10 h-44 w-44 rounded-full border-[18px] border-white/10"
-            aria-hidden="true"
-          />
-          <div
-            className="pointer-events-none absolute -bottom-2 -left-2 h-28 w-28 rounded-full border-[10px] border-dashed border-white/15"
-            aria-hidden="true"
-          />
-          <div
-            className="pointer-events-none absolute -top-12 -right-12 h-36 w-36 rounded-full bg-white/10 blur-2xl"
-            aria-hidden="true"
-          />
+  // مكون بطاقة المحفظة الموحد
+  const renderWalletHeroCard = (isDesktop = false) => (
+    <div
+      onClick={handleGoToWallet}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') handleGoToWallet();
+      }}
+      style={
+        isDesktop
+          ? undefined
+          : {
+              transform: `scale(${walletCardScale})`,
+              opacity: walletCardOpacity,
+            }
+      }
+      className={`${
+        isDesktop
+          ? 'w-full min-h-[212px] p-6 hover:-translate-y-0.5 transition-all duration-300'
+          : 'snap-center shrink-0 w-[86%] min-h-[192px] p-5 transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]'
+      } relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#414998] via-primary-600 to-[#2d9dcc] text-white shadow-xl shadow-primary-900/20 flex flex-col justify-between cursor-pointer select-none group`}
+    >
+      {/* نقش هندسي زخرفي في الزاوية السفلية */}
+      <div
+        className="pointer-events-none absolute -bottom-10 -left-10 h-44 w-44 rounded-full border-[18px] border-white/10"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute -bottom-2 -left-2 h-28 w-28 rounded-full border-[10px] border-dashed border-white/15"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute -top-12 -right-12 h-36 w-36 rounded-full bg-white/10 blur-2xl"
+        aria-hidden="true"
+      />
 
-          {/* الصف العلوي داخل البطاقة: اسم الحساب يمين + شعار مِهرة يسار */}
-          <div className="relative flex items-start justify-between gap-3">
-            <div>
-              <span className="text-xs font-medium text-white/80 block">حساب</span>
-              <h2 className="text-xl font-black tracking-tight text-white mt-0.5">
-                ريال يمني
-              </h2>
-            </div>
-
-            <div className="flex items-center gap-2 rounded-2xl bg-white/15 backdrop-blur-md px-3 py-1.5 border border-white/20">
-              <img
-                src="/logo.png"
-                alt="مِهرة"
-                className="h-6 w-6 object-contain brightness-0 invert"
-              />
-              <span className="text-sm font-black text-white">مِهرة</span>
-            </div>
-          </div>
-
-          {/* الرصيد المخفي / الظاهر */}
-          <div className="relative mt-5 mb-4">
-            <div className="flex items-baseline gap-2" dir="ltr">
-              <span className="text-2xl font-black tracking-wider text-white">
-                {showBalance ? formatYER(walletBalance) : '••••••'}
-              </span>
-              <span className="text-xs font-bold text-white/85">YER</span>
-            </div>
-          </div>
-
-          {/* الصف السفلي: تلميح سجل العمليات + أيقونة العين */}
-          <div className="relative flex items-center justify-between pt-2 border-t border-white/15">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-white/90">
-              <History size={14} />
-              اضغط على البطاقة لعرض سجل العمليات
-            </span>
-
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowBalance((prev) => !prev);
-              }}
-              aria-label={showBalance ? 'إخفاء الرصيد' : 'إظهار الرصيد'}
-              className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 hover:bg-white/25 text-white transition-colors"
-            >
-              {showBalance ? <Eye size={19} /> : <EyeOff size={19} />}
-            </button>
-          </div>
+      {/* الصف العلوي داخل البطاقة */}
+      <div className="relative flex items-start justify-between gap-3">
+        <div>
+          <span className="text-xs font-medium text-white/80 block">حساب المحفظة</span>
+          <h2 className="text-xl md:text-2xl font-black tracking-tight text-white mt-0.5">
+            ريال يمني
+          </h2>
         </div>
 
-        {/* بطاقة تعريف سريعة للمستخدم */}
-        <div className="rounded-2xl bg-white px-4 py-3 border border-slate-100 shadow-sm flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            {profile.avatar_url ? (
-              <img
-                src={profile.avatar_url}
-                alt={displayName}
-                className="h-11 w-11 rounded-xl bg-slate-50 object-cover ring-1 ring-slate-200 shrink-0"
-              />
-            ) : (
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-100 text-base font-black text-primary-700 shrink-0">
-                {displayName.charAt(0)}
-              </div>
-            )}
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <p className="text-sm font-black text-slate-800 truncate">{displayName}</p>
-                {isVerified && <ShieldCheck size={15} className="text-blue-600 shrink-0" />}
-              </div>
-              <p className="text-[11px] text-slate-500 truncate">
-                {DEFAULT_CITY}{pExtra.district ? ` - ${pExtra.district}` : ''} • {isBusiness ? 'حساب منشأة' : 'كادر ضيافة'}
-              </p>
-            </div>
-          </div>
-
-          {!isBusiness && (
-            <span
-              className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                pExtra.is_available_now !== false
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : 'bg-slate-100 text-slate-500'
-              }`}
-            >
-              {pExtra.is_available_now !== false ? 'متاح الآن' : 'غير متاح'}
-            </span>
-          )}
-        </div>
-
-        {/* قائمة الأقسام المرتبة (أكورديون نظيف مثل الصورة الأولى) */}
-        <div className="space-y-2.5">
-          {mobileMenuItems.map((item) => {
-            const Icon = item.icon;
-            const isOpen = mobileOpenTab === item.key;
-            return (
-              <div
-                key={item.key}
-                className="rounded-2xl bg-white border border-slate-100 shadow-sm overflow-hidden transition-all"
-              >
-                <button
-                  type="button"
-                  onClick={() => toggleMobileSection(item.key)}
-                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-right active:bg-slate-50 transition-colors"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
-                        isOpen
-                          ? 'bg-primary-600 text-white'
-                          : 'bg-primary-50 text-primary-700'
-                      }`}
-                    >
-                      <Icon size={18} />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold text-slate-800 truncate">
-                          {item.label}
-                        </span>
-                        {item.count !== undefined && item.count > 0 && (
-                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
-                            {item.count}
-                          </span>
-                        )}
-                      </div>
-                      {item.subtitle && (
-                        <p className="text-[11px] text-slate-400 truncate mt-0.5">
-                          {item.subtitle}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {item.badge && (
-                      <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-bold">
-                        {item.badge}
-                      </span>
-                    )}
-                    <ChevronDown
-                      size={18}
-                      className={`text-slate-400 transition-transform duration-200 ${
-                        isOpen ? 'rotate-180 text-primary-600' : ''
-                      }`}
-                    />
-                  </div>
-                </button>
-
-                {isOpen && (
-                  <div className="border-t border-slate-100 bg-slate-50/50 p-3.5">
-                    {item.renderContent()}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-
-          {/* صف مشاركة منصة مِهرة */}
-          <button
-            type="button"
-            onClick={handleSharePlatform}
-            className="w-full rounded-2xl bg-white border border-slate-100 shadow-sm px-4 py-3.5 flex items-center justify-between gap-3 text-right active:bg-slate-50 transition-colors"
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-50 text-accent-600">
-                <Share2 size={18} />
-              </div>
-              <span className="text-sm font-bold text-slate-800">
-                {shareCopied ? 'تم نسخ رابط المنصة!' : 'شارك منصة مِهرة'}
-              </span>
-            </div>
-          </button>
-
-          {/* صف تسجيل الخروج */}
-          <button
-            type="button"
-            onClick={() => {
-              signOut();
-              navigate('/');
-            }}
-            className="w-full rounded-2xl bg-white border border-error-100 shadow-sm px-4 py-3.5 flex items-center justify-between gap-3 text-right active:bg-error-50 transition-colors"
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-error-50 text-error-600">
-                <LogOut size={18} />
-              </div>
-              <span className="text-sm font-bold text-error-600">تسجيل خروج</span>
-            </div>
-          </button>
+        <div className="flex items-center gap-2 rounded-2xl bg-white/15 backdrop-blur-md px-3 py-1.5 border border-white/20">
+          <img
+            src="/logo.png"
+            alt="مِهرة"
+            className="h-6 w-6 object-contain brightness-0 invert"
+          />
+          <span className="text-sm font-black text-white">مِهرة</span>
         </div>
       </div>
 
-      {/* =========================================================
-          2. واجهة الكمبيوتر الأصلية بالكامل (بدون أي تغيير)
-         ========================================================= */}
-      <div className="hidden md:block mx-auto max-w-4xl px-4 py-6">
-        {/* Profile header */}
-        <div className="card overflow-hidden mb-6">
-          <div className="relative h-32 overflow-hidden bg-gradient-to-l from-primary-600 to-primary-800">
-            <div className="absolute bottom-3 left-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-white/95 p-2 shadow-lg ring-2 ring-white/30">
-              <img
-                src="/logo.png"
-                alt="شعار مِهرة"
-                className="h-full w-full object-contain"
-              />
-            </div>
-            {profile.is_admin && (
-              <span className="absolute top-4 left-4 flex items-center gap-1.5 rounded-full bg-white/20 backdrop-blur px-3 py-1 text-xs font-bold text-white">
-                <Shield size={14} />
-                أدمن
-              </span>
-            )}
-          </div>
-          <div className="px-6 pb-6">
-            <div className="relative z-10 flex items-end gap-4 -mt-8">
-              {profile.avatar_url ? (
-                <img
-                  src={profile.avatar_url}
-                  alt={displayName}
-                  className="h-24 w-24 rounded-2xl bg-slate-50 object-cover p-1 ring-4 ring-white shadow-lg"
-                  onError={(e) => { e.currentTarget.style.display = 'none'; e.currentTarget.nextElementSibling?.classList.remove('hidden'); }}
-                />
-              ) : null}
-              <div className={`flex h-24 w-24 items-center justify-center rounded-2xl bg-primary-100 text-3xl font-black text-primary-700 ring-4 ring-white shadow-lg ${profile.avatar_url ? 'hidden' : ''}`}>
-                {displayName.charAt(0)}
-              </div>
-              <div className="flex-1 pb-1">
-                <p className="mb-0.5 text-xs font-bold text-primary-600">
-                  {isBusiness ? 'حساب مطعم / كافيه / منشأة' : 'حساب كادر ضيافة / فرد'}
-                </p>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="text-xl font-black text-slate-800">
-                    مرحبًا بك، {displayName}
-                  </h1>
-                  {isVerified && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-bold text-blue-700">
-                      <ShieldCheck size={14} />
-                      موثق
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-3 mt-1 text-sm text-slate-500">
-                  <span className="flex items-center gap-1">
-                    <MapPin size={14} className="text-primary-500" />
-                    {DEFAULT_CITY}{pExtra.district ? ` - ${pExtra.district}` : ''}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    {isBusiness ? <Building2 size={14} className="text-primary-500" /> : <Briefcase size={14} className="text-primary-500" />}
-                    {isBusiness ? (pExtra.business_type || 'مطعم / كافيه') : 'كادر شفتات وضيافة'}
-                  </span>
-                  {!isBusiness && (
-                    <span className={`inline-flex items-center gap-1 text-xs font-bold ${pExtra.is_available_now !== false ? 'text-emerald-600' : 'text-slate-400'}`}>
-                      <span className={`h-2 w-2 rounded-full ${pExtra.is_available_now !== false ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                      {pExtra.is_available_now !== false ? 'متاح للشفتات الآن' : 'غير متاح حالياً'}
-                    </span>
-                  )}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => signOut()}
-                  className="btn-ghost !bg-error-50 !text-error-600 flex"
-                >
-                  <LogOut size={18} />
-                  خروج
-                </button>
-              </div>
-            </div>
+      {/* الرصيد المخفي / الظاهر */}
+      <div className="relative my-4">
+        <div className="flex items-baseline gap-2" dir="ltr">
+          <span className="text-2xl md:text-3xl font-black tracking-wider text-white">
+            {showBalance ? formatYER(walletBalance) : '••••••'}
+          </span>
+          <span className="text-xs font-bold text-white/85">YER</span>
+        </div>
+      </div>
 
-            {profile.bio && (
-              <p className="mt-4 text-sm text-slate-600 leading-relaxed">{profile.bio}</p>
-            )}
+      {/* الصف السفلي: تلميح سجل العمليات + أيقونة العين */}
+      <div className="relative flex items-center justify-between pt-2.5 border-t border-white/15">
+        <span className="inline-flex items-center gap-1.5 text-[11px] md:text-xs font-bold text-white/90 group-hover:underline">
+          <History size={14} />
+          اضغط لعرض سجل العمليات
+        </span>
 
-            {!isBusiness && pExtra.desired_roles && pExtra.desired_roles.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {pExtra.desired_roles.map((role: string, i: number) => (
-                  <span key={i} className="badge bg-amber-50 text-amber-800">{role}</span>
-                ))}
-              </div>
-            )}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setShowBalance((prev) => !prev);
+          }}
+          aria-label={showBalance ? 'إخفاء الرصيد' : 'إظهار الرصيد'}
+          className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 hover:bg-white/25 text-white transition-colors"
+        >
+          {showBalance ? <Eye size={19} /> : <EyeOff size={19} />}
+        </button>
+      </div>
+    </div>
+  );
+
+  // مكون بطاقة المعلومات الشخصية الموحد
+  const renderPersonalInfoHeroCard = (isDesktop = false) => (
+    <div
+      onClick={handleOpenPersonalInfo}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') handleOpenPersonalInfo();
+      }}
+      style={
+        isDesktop
+          ? undefined
+          : {
+              transform: `scale(${infoCardScale})`,
+              opacity: infoCardOpacity,
+            }
+      }
+      className={`${
+        isDesktop
+          ? 'w-full min-h-[212px] p-6 hover:-translate-y-0.5 transition-all duration-300'
+          : 'snap-center shrink-0 w-[86%] min-h-[192px] p-5 transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]'
+      } relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-800 via-[#31387a] to-[#414998] text-white shadow-xl shadow-slate-900/20 flex flex-col justify-between cursor-pointer select-none group`}
+    >
+      {/* نقش هندسي زخرفي متناسق */}
+      <div
+        className="pointer-events-none absolute -bottom-10 -left-10 h-44 w-44 rounded-full border-[18px] border-white/10"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute -top-12 -right-12 h-36 w-36 rounded-full bg-[#2d9dcc]/20 blur-2xl"
+        aria-hidden="true"
+      />
+
+      {/* الصف العلوي: الصورة والاسم + شارة التوثيق والحالة */}
+      <div className="relative flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-3 min-w-0">
+          {profile.avatar_url ? (
+            <img
+              src={profile.avatar_url}
+              alt={displayName}
+              className="h-12 w-12 md:h-14 md:w-14 rounded-2xl bg-white/10 object-cover ring-2 ring-white/25 shrink-0"
+            />
+          ) : (
+            <div className="flex h-12 w-12 md:h-14 md:w-14 items-center justify-center rounded-2xl bg-white/15 text-lg md:text-xl font-black text-white ring-2 ring-white/25 shrink-0">
+              {displayName.charAt(0)}
+            </div>
+          )}
+          <div className="min-w-0">
+            <span className="text-[11px] font-medium text-white/75 block">
+              {isBusiness ? 'المعلومات الشخصية والمنشأة' : 'المعلومات الشخصية'}
+            </span>
+            <div className="flex items-center gap-1.5 mt-0.5">
+              <h2 className="text-base md:text-lg font-black text-white truncate">{displayName}</h2>
+              {isVerified && <ShieldCheck size={16} className="text-sky-300 shrink-0" />}
+            </div>
           </div>
         </div>
 
-        {/* تنبيه توثيق الهوية للأفراد غير الموثقين */}
-        {!isBusiness && !isVerified && (
-          <div
-            onClick={() => setTab('edit')}
-            className={`card mb-6 flex cursor-pointer items-center justify-between gap-4 p-4 transition-colors ${
-              verificationStatus === 'pending'
-                ? 'border-amber-200 bg-amber-50/70 hover:bg-amber-50'
-                : 'border-blue-200 bg-blue-50/70 hover:bg-blue-50'
+        {!isBusiness ? (
+          <span
+            className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] md:text-xs font-bold backdrop-blur-md ${
+              pExtra.is_available_now !== false
+                ? 'bg-emerald-400/20 text-emerald-200 border border-emerald-300/30'
+                : 'bg-white/10 text-white/70 border border-white/15'
             }`}
           >
-            <div className="flex items-center gap-3">
-              <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${
-                verificationStatus === 'pending' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'
-              }`}>
-                <IdCard size={24} />
-              </div>
-              <div>
-                <p className="font-bold text-slate-800">
-                  {verificationStatus === 'pending'
-                    ? 'طلب توثيق هويتك قيد المراجعة'
-                    : verificationStatus === 'rejected'
-                    ? 'تم رفض صورة البطاقة — يرجى إعادة الرفع'
-                    : 'وثّق حسابك بالبطاقة الشخصية واحصل على شارة (موثق)'}
-                </p>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  {verificationStatus === 'pending'
-                    ? 'تقوم إدارة مِهرة بمراجعة بطاقتك وسيتم تفعيل الشارة قريباً.'
-                    : `الحسابات الموثقة تظهر في مقدمة نتائج البحث وتكسب ثقة أصحاب المطاعم والكافيهات في ${DEFAULT_CITY}.`}
-                </p>
-              </div>
-            </div>
-            <span className="shrink-0 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-slate-800 shadow-sm">
-              {verificationStatus === 'pending' ? 'عرض الحالة' : 'توثيق الآن'}
-            </span>
-          </div>
+            {pExtra.is_available_now !== false ? 'متاح الآن' : 'غير متاح'}
+          </span>
+        ) : (
+          <span className="shrink-0 rounded-full px-2.5 py-1 text-[10px] md:text-xs font-bold bg-amber-400/20 text-amber-200 border border-amber-300/30">
+            منشأة
+          </span>
         )}
+      </div>
 
-        {/* Real Wallet Banner */}
-        <div
-          onClick={() => navigate('/wallet')}
-          className="card mb-6 flex cursor-pointer items-center justify-between gap-4 border-emerald-100 bg-emerald-50/60 p-4 transition-colors hover:bg-emerald-50"
-        >
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-              <WalletIcon size={24} />
-            </div>
-            <div>
-              <p className="font-bold text-slate-800">الرصيد الحالي بالمحفظة</p>
-              <p className="text-xl font-black text-emerald-600 mt-0.5">
-                {formatYER(walletBalance)} ر.ي
-              </p>
-            </div>
-          </div>
-          <span className="text-sm font-bold text-emerald-700 bg-emerald-100/50 px-4 py-2 rounded-xl">
-            عرض العمليات
+      {/* تفاصيل الموقع ورقم الجوال */}
+      <div className="relative my-3 grid grid-cols-2 gap-2.5 text-xs">
+        <div className="rounded-xl bg-white/10 px-3 py-2 backdrop-blur-sm min-w-0">
+          <span className="text-[10px] text-white/65 block">الموقع</span>
+          <span className="font-bold text-white truncate flex items-center gap-1 mt-0.5">
+            <MapPin size={12} className="text-sky-300 shrink-0" />
+            <span className="truncate">
+              {DEFAULT_CITY}{pExtra.district ? ` - ${pExtra.district}` : ''}
+            </span>
           </span>
         </div>
 
-        {/* Tabs */}
-        <div className="flex gap-2 overflow-x-auto no-scrollbar mb-6">
-          {tabs.map((t) => (
+        <div className="rounded-xl bg-white/10 px-3 py-2 backdrop-blur-sm min-w-0">
+          <span className="text-[10px] text-white/65 block">رقم الجوال</span>
+          <span className="font-bold text-white truncate flex items-center gap-1 mt-0.5" dir="ltr">
+            <Phone size={12} className="text-sky-300 shrink-0" />
+            <span className="truncate">{profile.phone || 'غير مضاف'}</span>
+          </span>
+        </div>
+      </div>
+
+      {/* الصف السفلي: تلميح التعديل */}
+      <div className="relative flex items-center justify-between pt-2.5 border-t border-white/15">
+        <span className="inline-flex items-center gap-1.5 text-[11px] md:text-xs font-bold text-white/90 group-hover:underline">
+          <Edit3 size={13} />
+          اضغط لتعديل البيانات والتوثيق
+        </span>
+
+        <span className="rounded-lg bg-white/15 px-2.5 py-0.5 text-[10px] md:text-[11px] font-bold text-white/90">
+          {isVerified ? 'موثق ✓' : verificationStatus === 'pending' ? 'قيد المراجعة' : 'غير موثق'}
+        </span>
+      </div>
+    </div>
+  );
+
+  // قائمة الأقسام الموحدة للجوال واللابتوب
+  const renderAccordionMenu = (isDesktop = false) => (
+    <div className={isDesktop ? 'space-y-3' : 'px-4 space-y-2.5'}>
+      {menuItems.map((item) => {
+        const Icon = item.icon;
+        const isOpen = openSection === item.key;
+        return (
+          <div
+            key={item.key}
+            ref={
+              item.key === 'edit'
+                ? isDesktop
+                  ? desktopEditSectionRef
+                  : mobileEditSectionRef
+                : undefined
+            }
+            className="rounded-2xl bg-white border border-slate-200/80 shadow-sm overflow-hidden transition-all"
+          >
             <button
-              key={t.key}
               type="button"
-              onClick={() => setTab(t.key)}
-              className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-bold transition-colors ${
-                tab === t.key ? 'bg-primary-600 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'
-              }`}
+              onClick={() => toggleSection(item.key)}
+              className={`w-full ${
+                isDesktop ? 'px-5 py-4 hover:bg-slate-50/80' : 'px-4 py-3.5 active:bg-slate-50'
+              } flex items-center justify-between gap-3 text-right transition-colors`}
             >
-              {t.label}
-              {t.count !== undefined && t.count > 0 && (
-                <span className="mr-1.5 text-xs opacity-75">({t.count})</span>
-              )}
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div
+                  className={`flex ${
+                    isDesktop ? 'h-10 w-10' : 'h-9 w-9'
+                  } shrink-0 items-center justify-center rounded-xl transition-colors ${
+                    isOpen
+                      ? 'bg-primary-600 text-white'
+                      : 'bg-primary-50 text-primary-700'
+                  }`}
+                >
+                  <Icon size={isDesktop ? 20 : 18} />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm md:text-base font-bold text-slate-800 truncate">
+                      {item.label}
+                    </span>
+                    {item.count !== undefined && item.count > 0 && (
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-600">
+                        {item.count}
+                      </span>
+                    )}
+                  </div>
+                  {item.subtitle && (
+                    <p className="text-[11px] md:text-xs text-slate-400 truncate mt-0.5">
+                      {item.subtitle}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                {item.badge && (
+                  <span className="rounded-full bg-amber-100 text-amber-800 px-2.5 py-0.5 text-[10px] md:text-xs font-bold">
+                    {item.badge}
+                  </span>
+                )}
+                <ChevronDown
+                  size={19}
+                  className={`text-slate-400 transition-transform duration-200 ${
+                    isOpen ? 'rotate-180 text-primary-600' : ''
+                  }`}
+                />
+              </div>
             </button>
-          ))}
+
+            {isOpen && (
+              <div className={`border-t border-slate-100 bg-slate-50/50 ${isDesktop ? 'p-6' : 'p-3.5'}`}>
+                {item.renderContent()}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      {/* صف مشاركة منصة مِهرة */}
+      <button
+        type="button"
+        onClick={handleSharePlatform}
+        className={`w-full rounded-2xl bg-white border border-slate-200/80 shadow-sm ${
+          isDesktop ? 'px-5 py-4 hover:bg-slate-50/80' : 'px-4 py-3.5 active:bg-slate-50'
+        } flex items-center justify-between gap-3 text-right transition-colors`}
+      >
+        <div className="flex items-center gap-3.5">
+          <div className={`flex ${isDesktop ? 'h-10 w-10' : 'h-9 w-9'} shrink-0 items-center justify-center rounded-xl bg-accent-50 text-accent-600`}>
+            <Share2 size={isDesktop ? 20 : 18} />
+          </div>
+          <span className="text-sm md:text-base font-bold text-slate-800">
+            {shareCopied ? 'تم نسخ رابط المنصة!' : 'شارك منصة مِهرة'}
+          </span>
+        </div>
+      </button>
+
+      {/* صف تسجيل الخروج */}
+      <button
+        type="button"
+        onClick={() => {
+          signOut();
+          navigate('/');
+        }}
+        className={`w-full rounded-2xl bg-white border border-error-100 shadow-sm ${
+          isDesktop ? 'px-5 py-4 hover:bg-error-50/60' : 'px-4 py-3.5 active:bg-error-50'
+        } flex items-center justify-between gap-3 text-right transition-colors`}
+      >
+        <div className="flex items-center gap-3.5">
+          <div className={`flex ${isDesktop ? 'h-10 w-10' : 'h-9 w-9'} shrink-0 items-center justify-center rounded-xl bg-error-50 text-error-600`}>
+            <LogOut size={isDesktop ? 20 : 18} />
+          </div>
+          <span className="text-sm md:text-base font-bold text-error-600">تسجيل خروج</span>
+        </div>
+      </button>
+    </div>
+  );
+
+  return (
+    <div className="pb-24 md:pb-12 overflow-x-hidden">
+      {/* =========================================================
+1. واجهة الجوال (بطاقتان قابلتان للسحب الانسيابي + القائمة المرتبة)
+         ========================================================= */}
+      <div className="md:hidden mx-auto max-w-lg pt-4 space-y-4">
+        <div>
+          <div
+            ref={carouselRef}
+            onScroll={handleCarouselScroll}
+            className="flex items-stretch gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-smooth px-4 py-1"
+          >
+            <div
+              ref={(el) => {
+                cardRefs.current[0] = el;
+              }}
+              className="contents"
+            >
+              {renderWalletHeroCard(false)}
+            </div>
+            <div
+              ref={(el) => {
+                cardRefs.current[1] = el;
+              }}
+              className="contents"
+            >
+              {renderPersonalInfoHeroCard(false)}
+            </div>
+          </div>
+
+          {/* نقاط المؤشر التفاعلية أسفل البطاقات */}
+          <div className="flex items-center justify-center gap-1.5 mt-2">
+            {['المحفظة', 'المعلومات الشخصية'].map((label, idx) => {
+              const isActive = activeCardIndex === idx;
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => scrollToCard(idx)}
+                  aria-label={label}
+                  className={`h-1.5 rounded-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    isActive ? 'w-6 bg-primary-600' : 'w-1.5 bg-slate-300'
+                  }`}
+                />
+              );
+            })}
+          </div>
         </div>
 
-        {/* Tab Contents */}
-        {tab === 'jobs' && renderJobsSection()}
-        {tab === 'services' && !isBusiness && renderServicesSection()}
-        {tab === 'orders' && renderOrdersSection()}
-        {tab === 'wallet' && renderWalletSection()}
-        {tab === 'reviews' && !isBusiness && renderReviewsSection()}
-        {tab === 'edit' && renderEditAndVerificationSection()}
+        {renderAccordionMenu(false)}
       </div>
 
       {/* =========================================================
-          3. النوافذ المنبثقة المشتركة (المتقدمون + تعديل الخدمة)
+2. واجهة اللابتوب / الكمبيوتر (نفس تصميم الجوال الموحد بتوزيع متجاوب)
+         ========================================================= */}
+      <div className="hidden md:block mx-auto max-w-4xl px-6 py-8 space-y-6">
+        {/* البطاقتان العلويتان جنباً إلى جنب (بطاقة المحفظة + بطاقة المعلومات الشخصية) */}
+        <div className="grid grid-cols-2 gap-5 items-stretch">
+          {renderWalletHeroCard(true)}
+          {renderPersonalInfoHeroCard(true)}
+        </div>
+
+        {/* نفس القائمة المنسدلة المرتبة للجوال بتنسيق مريح للابتوب */}
+        {renderAccordionMenu(true)}
+      </div>
+
+      {/* =========================================================
+3. النوافذ المنبثقة المشتركة (المتقدمون + تعديل الخدمة)
          ========================================================= */}
       {selectedJobApplicants && (
         <div
