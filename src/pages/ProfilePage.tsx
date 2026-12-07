@@ -4,7 +4,8 @@ import {
   MapPin, LogOut, Plus, ClipboardList, Star, Shield, ShieldCheck, Phone, Briefcase,
   Camera, X, CheckCircle, Loader2, AlertCircle, Wallet as WalletIcon,
   ArrowRightLeft, Edit3, Trash2, RefreshCw, IdCard, Upload, Clock,
-  Building2, Users, MessageSquare, UserCheck, XCircle
+  Building2, Users, MessageSquare, UserCheck, XCircle, Eye, EyeOff,
+  ChevronDown, Share2, UserCog, Sparkles, History
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -119,6 +120,10 @@ export default function ProfilePage() {
 
   const isBusiness = (profile?.account_type as string) === 'business';
   const [tab, setTab] = useState<Tab>('services');
+  const [mobileOpenTab, setMobileOpenTab] = useState<Tab | null>(null);
+  const [showBalance, setShowBalance] = useState<boolean>(false);
+  const [shareCopied, setShareCopied] = useState<boolean>(false);
+
   const [myListings, setMyListings] = useState<UserListing[]>([]);
   const [myOrders, setMyOrders] = useState<Order[]>([]);
   const [myReviews, setMyReviews] = useState<Review[]>([]);
@@ -681,6 +686,36 @@ export default function ProfilePage() {
     }
   };
 
+  const handleSharePlatform = async () => {
+    const shareUrl = window.location.origin;
+    const shareData = {
+      title: 'منصة مِهرة',
+      text: 'منصة مِهرة للشفتات والأعمال الجزئية للمطاعم والكافيهات في صنعاء',
+      url: shareUrl,
+    };
+
+    try {
+      if (navigator.share) {
+        await navigator.share(shareData);
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(shareUrl);
+        setShareCopied(true);
+        setTimeout(() => setShareCopied(false), 2500);
+      }
+    } catch {
+      // تجاهل إلغاء المشاركة من المستخدم
+    }
+  };
+
+  const handleMobileCardToWallet = () => {
+    navigate('/wallet');
+  };
+
+  const toggleMobileSection = (targetTab: Tab) => {
+    setTab(targetTab);
+    setMobileOpenTab((prev) => (prev === targetTab ? null : targetTab));
+  };
+
   if (loading) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
@@ -725,9 +760,1009 @@ export default function ProfilePage() {
 
   const availableEditServices = services.filter((s) => s.category_id === editCategoryId);
 
+  // محتوى كل قسم مشترك بين الجوال والكمبيوتر بنفس المنطق وقاعدة البيانات
+  const renderJobsSection = () => (
+    <div>
+      {isBusiness ? (
+        <div>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-base md:text-lg font-bold text-slate-800">الشفتات المنشورة والمتقدمون</h2>
+            <Link to="/post-job" className="btn-primary !px-3.5 !py-2 !text-xs md:!text-sm">
+              <Plus size={16} />
+              طلب شفت جديد
+            </Link>
+          </div>
+
+          {businessJobs.length === 0 ? (
+            <div className="card p-8 md:p-10 text-center">
+              <Briefcase size={34} className="mx-auto text-slate-300 mb-3" />
+              <p className="text-slate-500 font-bold mb-1">لم تنشر أي طلب شفت بعد</p>
+              <p className="text-xs text-slate-400 mb-4">انشر احتياج مطعمك أو الكافيه في {DEFAULT_CITY} (باريستا، كاشير، طباخ، نادل) واستقبل المتقدمين فوراً.</p>
+              <Link to="/post-job" className="btn-primary">
+                <Plus size={18} />
+                انشر أول شفت
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-3 md:space-y-4">
+              {businessJobs.map((job) => {
+                const appsCount = Array.isArray(job.applications) ? job.applications.length : 0;
+                return (
+                  <div key={job.id} className="card p-4 md:p-5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-sm md:text-base font-black text-slate-800">{job.title}</h3>
+                          <span className={`badge ${job.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>
+                            {job.status === 'published' ? 'نشط' : 'مغلق'}
+                          </span>
+                          <span className="badge bg-amber-50 text-amber-800">
+                            {JOB_TYPE_LABELS[job.job_type] || job.job_type}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-1">
+                          {job.city || DEFAULT_CITY}{job.district ? ` - ${job.district}` : ''} • نُشر بتاريخ {new Date(job.created_at).toLocaleDateString('ar-YE')}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedJobApplicants({
+                              jobTitle: job.title,
+                              list: job.applications || [],
+                            })
+                          }
+                          className="btn-primary !px-3.5 !py-2 !text-xs"
+                        >
+                          <Users size={15} />
+                          المتقدمون ({appsCount})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleJobStatus(job.id, job.status)}
+                          className="btn-ghost !bg-slate-100 !px-3 !py-2 !text-xs"
+                        >
+                          {job.status === 'published' ? 'إغلاق الإعلان' : 'إعادة فتح'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteJob(job.id)}
+                          className="rounded-xl bg-error-50 p-2 text-error-600 hover:bg-error-100"
+                          title="حذف الإعلان"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-base md:text-lg font-bold text-slate-800">طلبات الشفتات التي قدّمت عليها</h2>
+            <Link to="/jobs" className="btn-primary !px-3.5 !py-2 !text-xs md:!text-sm">
+              <Briefcase size={16} />
+              تصفح الشفتات
+            </Link>
+          </div>
+
+          {myApplications.length === 0 ? (
+            <div className="card p-8 md:p-10 text-center">
+              <Briefcase size={34} className="mx-auto text-slate-300 mb-3" />
+              <p className="text-slate-500 font-bold mb-4">لم تتقدم لأي شفت بعد</p>
+              <Link to="/jobs" className="btn-primary">
+                استكشف الشفتات المتاحة في {DEFAULT_CITY}
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {myApplications.map((app) => (
+                <div key={app.id} className="card p-4 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="font-black text-slate-800 text-sm md:text-base">{app.job?.title || 'شفت'}</p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {app.job?.business?.business_name || app.job?.business?.full_name || 'مطعم / كافيه'} • {app.job?.city || DEFAULT_CITY}{app.job?.district ? ` - ${app.job.district}` : ''}
+                    </p>
+                  </div>
+                  <span
+                    className={`badge shrink-0 ${
+                      app.status === 'accepted'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : app.status === 'rejected'
+                        ? 'bg-error-100 text-error-700'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {app.status === 'accepted'
+                      ? 'تم القبول للتواصل'
+                      : app.status === 'rejected'
+                      ? 'لم يتم الاختيار'
+                      : 'قيد المراجعة'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderServicesSection = () => (
+    <div>
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-base md:text-lg font-bold text-slate-800">خبراتي وخدماتي</h2>
+        <Link to="/add-skill" className="btn-primary !px-3.5 !py-2 !text-xs md:!text-sm">
+          <Plus size={16} />
+          إضافة خبرة / خدمة
+        </Link>
+      </div>
+      {myListings.length === 0 ? (
+        <div className="card p-8 text-center">
+          <p className="text-slate-400 mb-4">لم تنشر أي خبرة أو خدمة بعد</p>
+          <Link to="/add-skill" className="btn-primary">
+            <Plus size={18} />
+            سجّل خبرتك الآن
+          </Link>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {myListings.map((l) => (
+            <div key={l.id} className="flex flex-col">
+              <div className="relative">
+                <ListingCard listing={l} />
+                {l.status === 'pending' && (
+                  <span className="absolute top-2 right-2 z-10 badge bg-accent-100 text-accent-700 shadow-sm">
+                    بانتظار المراجعة
+                  </span>
+                )}
+                {l.status === 'hidden' && (
+                  <span className="absolute top-2 right-2 z-10 badge bg-slate-200 text-slate-600 shadow-sm">
+                    مخفية
+                  </span>
+                )}
+                {l.status === 'rejected' && (
+                  <span className="absolute top-2 right-2 z-10 badge bg-error-100 text-error-700 shadow-sm">
+                    مرفوضة
+                  </span>
+                )}
+              </div>
+
+              {l.status === 'rejected' && (
+                <div className="mt-2 rounded-xl border border-error-200 bg-error-50 p-3 text-xs text-error-800">
+                  <div className="flex items-center gap-1.5 font-bold text-error-700 mb-1">
+                    <AlertCircle size={14} className="shrink-0" />
+                    <span>تم رفض هذه الخدمة من الإدارة</span>
+                  </div>
+                  {l.rejection_reason && (
+                    <p className="leading-relaxed text-error-700">
+                      <span className="font-bold">السبب:</span> {l.rejection_reason}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="mt-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openEditListing(l)}
+                  className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
+                    l.status === 'rejected'
+                      ? 'bg-primary-600 text-white hover:bg-primary-700'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {l.status === 'rejected' ? (
+                    <>
+                      <RefreshCw size={14} />
+                      تعديل وإعادة إرسال
+                    </>
+                  ) : (
+                    <>
+                      <Edit3 size={14} />
+                      تعديل
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteListing(l.id)}
+                  className="flex items-center justify-center rounded-xl bg-error-50 p-2 text-error-600 hover:bg-error-100 transition-colors"
+                  title="حذف"
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderOrdersSection = () => (
+    <div>
+      <h2 className="text-base md:text-lg font-bold text-slate-800 mb-4">طلباتي</h2>
+      {myOrders.length === 0 ? (
+        <div className="card p-8 text-center">
+          <ClipboardList size={32} className="mx-auto text-slate-300 mb-3" />
+          <p className="text-slate-400">لا توجد طلبات بعد</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {myOrders.map((order) => (
+            <Link key={order.id} to={`/listings/${order.listing_id}`} className="card p-4 flex items-center gap-3 card-hover">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 shrink-0">
+                <ClipboardList size={20} className="text-primary-600" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-bold text-slate-800 truncate text-sm md:text-base">{order.listing?.service_name}</p>
+                <p className="text-xs md:text-sm text-slate-500 truncate">
+                  {profile.id === order.provider_id ? order.client?.full_name : order.provider?.full_name}
+                </p>
+              </div>
+              <span className={`badge shrink-0 ${
+                order.status === 'new' ? 'bg-blue-100 text-blue-700' :
+                order.status === 'in_progress' ? 'bg-accent-100 text-accent-700' :
+                order.status === 'completed' ? 'bg-success-100 text-success-700' :
+                'bg-error-100 text-error-700'
+              }`}>
+                {order.status === 'new' ? 'جديد' : order.status === 'in_progress' ? 'قيد التنفيذ' : order.status === 'completed' ? 'مكتمل' : 'ملغي'}
+              </span>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderWalletSection = () => (
+    <div className="space-y-4 animate-fade-in">
+      <div className="flex items-center justify-between">
+        <h2 className="text-base md:text-lg font-bold text-slate-800">سجل العمليات المالية</h2>
+        <Link
+          to="/wallet"
+          className="text-xs font-bold text-primary-700 bg-primary-50 hover:bg-primary-100 px-3 py-1.5 rounded-full transition-colors"
+        >
+          فتح المحفظة الكاملة ←
+        </Link>
+      </div>
+      <div className="card overflow-hidden">
+        {transactions.length === 0 ? (
+          <div className="p-8 md:p-10 text-center">
+            <ArrowRightLeft size={32} className="mx-auto text-slate-300 mb-3" />
+            <p className="text-slate-400 text-sm">لا توجد عمليات مالية في محفظتك حتى الآن</p>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {transactions.map(tx => {
+              const isPositive = ['deposit', 'refund'].includes(tx.type);
+              const isDone = ['completed', 'complete'].includes(tx.status);
+              return (
+                <div key={tx.id} className="p-3.5 md:p-4 flex items-center justify-between gap-2 hover:bg-slate-50 transition-colors">
+                  <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
+                    <div className={`flex h-9 w-9 md:h-10 md:w-10 shrink-0 items-center justify-center rounded-xl ${isPositive ? 'bg-emerald-100 text-emerald-600' : 'bg-rose-100 text-rose-600'}`}>
+                      <ArrowRightLeft size={17} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-800 text-xs md:text-base truncate">{tx.description || getTxTypeLabel(tx.type)}</p>
+                      <p className="text-[11px] md:text-xs text-slate-500">{new Date(tx.created_at).toLocaleDateString('ar-YE', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
+                    </div>
+                  </div>
+                  <div className="text-left shrink-0">
+                    <p className={`font-black text-xs md:text-base ${isPositive ? 'text-emerald-600' : 'text-slate-800'}`} dir="ltr">
+                      {isPositive ? '+' : '-'}{formatYER(Number(tx.amount))} ر.ي
+                    </p>
+                    <p className={`text-[11px] md:text-xs mt-0.5 ${isDone ? 'text-emerald-600' : tx.status === 'pending' ? 'text-accent-600' : 'text-rose-600'}`}>
+                      {isDone ? 'مكتمل' : tx.status === 'pending' ? 'بانتظار التأكيد' : 'مرفوض'}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderReviewsSection = () => (
+    <div>
+      <h2 className="text-base md:text-lg font-bold text-slate-800 mb-4">التقييمات</h2>
+      {myReviews.length === 0 ? (
+        <div className="card p-8 text-center">
+          <Star size={32} className="mx-auto text-slate-300 mb-3" />
+          <p className="text-slate-400">لا توجد تقييمات بعد</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {myReviews.map((rev) => (
+            <div key={rev.id} className="card p-4">
+              <div className="flex items-center justify-between mb-2">
+                <span className="font-bold text-slate-700">{rev.client_name}</span>
+                <div className="flex items-center gap-0.5">
+                  {[1,2,3,4,5].map((i) => (
+                    <Star key={i} size={14} className={i <= rev.rating ? 'fill-amber-400 text-amber-400' : 'fill-slate-200 text-slate-200'} />
+                  ))}
+                </div>
+              </div>
+              {rev.comment && <p className="text-sm text-slate-600">{rev.comment}</p>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderEditAndVerificationSection = () => (
+    <div className="space-y-5 md:space-y-6">
+      {/* قسم توثيق الهوية الشخصية للأفراد */}
+      {!isBusiness && (
+        <div className="card p-4 md:p-6 border-2 border-blue-100">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
+                <IdCard size={22} />
+              </div>
+              <div>
+                <h2 className="text-base md:text-lg font-bold text-slate-800">توثيق الهوية الشخصية</h2>
+                <p className="text-xs text-slate-500">ارفع صورة واضحة للبطاقة الشخصية (أمامي وخلفي) للحصول على شارة (موثق)</p>
+              </div>
+            </div>
+            {isVerified ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-3 py-1 text-xs font-bold text-blue-700 shrink-0">
+                <ShieldCheck size={15} /> حساب موثق
+              </span>
+            ) : verificationStatus === 'pending' ? (
+              <span className="badge bg-amber-100 text-amber-700 shrink-0">قيد المراجعة</span>
+            ) : null}
+          </div>
+
+          {isVerified ? (
+            <div className="rounded-xl bg-blue-50 p-4 text-sm text-blue-800 flex items-center gap-2">
+              <ShieldCheck size={20} className="text-blue-600 shrink-0" />
+              <span>تم التحقق من هويتك وتفعيل شارة <strong>(موثق)</strong> بجانب اسمك في جميع نتائج البحث.</span>
+            </div>
+          ) : (
+            <div className="space-y-4 mt-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center bg-slate-50/60">
+                  <p className="text-xs font-bold text-slate-700 mb-2">1. الوجه الأمامي للبطاقة *</p>
+                  {frontPreview ? (
+                    <img src={frontPreview} alt="الوجه الأمامي" className="w-full h-36 object-contain rounded-xl bg-white mb-2 border" />
+                  ) : (
+                    <div className="h-36 flex flex-col items-center justify-center text-slate-400 text-xs mb-2">
+                      <Camera size={28} className="mb-1 text-slate-300" />
+                      <span>التقط صورة أو اختر ملفاً</span>
+                    </div>
+                  )}
+                  <label className="btn-ghost !bg-white !border !border-slate-200 !text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
+                    <Camera size={15} />
+                    {frontPreview ? 'تغيير الوجه الأمامي' : 'تصوير / رفع الأمامي'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleSelectIdImage('front', e.target.files?.[0])}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                <div className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center bg-slate-50/60">
+                  <p className="text-xs font-bold text-slate-700 mb-2">2. الوجه الخلفي للبطاقة *</p>
+                  {backPreview ? (
+                    <img src={backPreview} alt="الوجه الخلفي" className="w-full h-36 object-contain rounded-xl bg-white mb-2 border" />
+                  ) : (
+                    <div className="h-36 flex flex-col items-center justify-center text-slate-400 text-xs mb-2">
+                      <Camera size={28} className="mb-1 text-slate-300" />
+                      <span>التقط صورة أو اختر ملفاً</span>
+                    </div>
+                  )}
+                  <label className="btn-ghost !bg-white !border !border-slate-200 !text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
+                    <Camera size={15} />
+                    {backPreview ? 'تغيير الوجه الخلفي' : 'تصوير / رفع الخلفي'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleSelectIdImage('back', e.target.files?.[0])}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {idMessage && (
+                <div className={`rounded-xl px-4 py-3 text-xs font-bold ${
+                  idMessage.type === 'success' ? 'bg-success-50 text-success-700' : 'bg-error-50 text-error-700'
+                }`}>
+                  {idMessage.text}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleUploadIdentityDocuments}
+                disabled={uploadingId || !frontFile || !backFile}
+                className="btn-primary w-full disabled:opacity-50"
+              >
+                {uploadingId ? (
+                  <span className="flex items-center justify-center gap-2">
+                    <Loader2 size={18} className="animate-spin" />
+                    جاري ضغط ورفع البطاقة...
+                  </span>
+                ) : (
+                  <span className="flex items-center justify-center gap-2">
+                    <Upload size={18} />
+                    إرسال البطاقة الشخصية للتوثيق
+                  </span>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* تعديل البيانات الشخصية أو بيانات المنشأة */}
+      <div className="card p-4 md:p-6">
+        <h2 className="text-base md:text-lg font-bold text-slate-800 mb-4">
+          {isBusiness ? 'تعديل بيانات المطعم / الكافيه' : 'تعديل الملف الشخصي وتفضيلات الشفتات'}
+        </h2>
+        <div className="space-y-4">
+          <div className="flex items-center gap-4">
+            {editAvatar ? (
+              <img src={editAvatar} alt="avatar" className="h-16 w-16 md:h-20 md:w-20 rounded-2xl bg-slate-50 object-cover p-1" />
+            ) : (
+              <div className="flex h-16 w-16 md:h-20 md:w-20 items-center justify-center rounded-2xl bg-primary-100 text-2xl font-bold text-primary-700">
+                {displayName.charAt(0) || '?'}
+              </div>
+            )}
+            <label className="btn-ghost !bg-slate-100 cursor-pointer !text-xs md:!text-sm">
+              <Camera size={18} />
+              {isBusiness ? 'شعار المنشأة' : 'تغيير الصورة'}
+              <input type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
+            </label>
+          </div>
+
+          {isBusiness && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-slate-50 p-4 border border-slate-100">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">اسم المطعم أو الكافيه *</label>
+                <input
+                  type="text"
+                  value={editBusinessName}
+                  onChange={(e) => setEditBusinessName(e.target.value)}
+                  className="input-field !bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">نوع النشاط</label>
+                <select
+                  value={editBusinessType}
+                  onChange={(e) => setEditBusinessType(e.target.value)}
+                  className="input-field !bg-white"
+                >
+                  <option value="">اختر نوع النشاط</option>
+                  {BUSINESS_TYPES.map((t) => (
+                    <option key={t} value={t}>{t}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-2">
+              {isBusiness ? 'اسم المسؤول / المدير *' : 'الاسم الكامل *'}
+            </label>
+            <input type="text" value={editName} onChange={(e) => setEditName(e.target.value)} className="input-field" />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-bold text-slate-700 mb-2">رقم الهاتف / واتساب</label>
+              <div className="relative">
+                <Phone size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input type="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className="input-field !pr-10" dir="ltr" />
+              </div>
+            </div>
+            <div>
+              <label className="block text-sm font-bold text-slate-700 mb-2">المدينة</label>
+              <select value={editCity} onChange={(e) => setEditCity(e.target.value)} className="input-field">
+                <option value={DEFAULT_CITY}>{DEFAULT_CITY}</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-bold text-slate-700 mb-2">الحي / المنطقة في {DEFAULT_CITY}</label>
+              <select
+                value={editDistrict}
+                onChange={(e) => setEditDistrict(e.target.value)}
+                className="input-field"
+              >
+                <option value="">اختر الحي في {DEFAULT_CITY}</option>
+                {ALL_SANAA_DISTRICTS.map((d) => (
+                  <option key={d} value={d}>حي {d}</option>
+                ))}
+                <option value="أخرى">حي آخر (اكتبه يدوياً)</option>
+              </select>
+            </div>
+            {editDistrict === 'أخرى' && (
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-2">اسم الحي في {DEFAULT_CITY}</label>
+                <input
+                  type="text"
+                  value={editCustomDistrict}
+                  onChange={(e) => setEditCustomDistrict(e.target.value)}
+                  placeholder="اكتب اسم الحي..."
+                  className="input-field"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* حقول التوفر والبحث عن عمل للأفراد */}
+          {!isBusiness && (
+            <div className="rounded-2xl bg-slate-50 p-4 space-y-4 border border-slate-100">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-bold text-slate-800">حالة التوفر للشفتات الفورية</p>
+                  <p className="text-xs text-slate-500">يمنحك أولوية في الظهور للمطاعم والكافيهات في {DEFAULT_CITY}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsAvailableNow(!isAvailableNow)}
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
+                    isAvailableNow ? 'bg-emerald-600' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
+                      isAvailableNow ? '-translate-x-6' : '-translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200/60">
+                <div>
+                  <p className="text-sm font-bold text-slate-800">البحث عن شفتات وعمل جزئي</p>
+                  <p className="text-xs text-slate-500">إظهار ملفك للمطاعم والكافيهات الباحثة عن موظفي شفتات</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOpenToWork(!openToWork)}
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
+                    openToWork ? 'bg-primary-600' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
+                      openToWork ? '-translate-x-6' : '-translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {openToWork && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-2">
+                    التخصصات التي ترغب بالعمل بها:
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {HOSPITALITY_ROLES.map((role) => {
+                      const selected = desiredRoles.includes(role);
+                      return (
+                        <button
+                          key={role}
+                          type="button"
+                          onClick={() => toggleDesiredRole(role)}
+                          className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+                            selected
+                              ? 'bg-amber-500 text-white'
+                              : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {selected ? '✓ ' : ''}{role}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">سنوات الخبرة في الضيافة والمطاعم</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="50"
+                  value={editExperienceYears}
+                  onChange={(e) => setEditExperienceYears(Number(e.target.value))}
+                  className="input-field !bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-2">
+                  <Clock size={14} className="text-primary-600" />
+                  أوقات / ورديات العمل المتاحة لديك:
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {SHIFT_OPTIONS.map((shift) => {
+                    const selected = availableShifts.includes(shift.value);
+                    return (
+                      <button
+                        key={shift.value}
+                        type="button"
+                        onClick={() => toggleShift(shift.value)}
+                        className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+                          selected
+                            ? 'bg-primary-600 text-white'
+                            : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {selected ? '✓ ' : ''}{shift.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-sm font-bold text-slate-700 mb-2">
+              {isBusiness ? 'نبذة عن المطعم / الكافيه وموقعه' : 'نبذة عن خبرتك'}
+            </label>
+            <textarea value={editBio} onChange={(e) => setEditBio(e.target.value)} rows={3} className="input-field resize-none" placeholder={isBusiness ? `اكتب تعريفاً مختصراً عن مطعمك أو الكافيه وفروعه في ${DEFAULT_CITY}...` : 'اكتب نبذة قصيرة عن خبرتك في المطاعم أو الكافيهات...'} />
+          </div>
+
+          {profileError && (
+            <div className="flex items-center gap-2 rounded-xl bg-error-50 px-4 py-3 text-sm text-error-700">
+              <AlertCircle size={18} className="shrink-0" />
+              <span>{profileError}</span>
+            </div>
+          )}
+
+          {profileSaved && (
+            <div className="flex items-center gap-2 rounded-xl bg-success-50 px-4 py-3 text-sm text-success-700">
+              <CheckCircle size={18} />
+              تم حفظ التغييرات بنجاح
+            </div>
+          )}
+
+          <button type="button" onClick={handleSaveProfile} disabled={savingProfile} className="btn-primary w-full">
+            {savingProfile ? (
+              <span className="flex items-center gap-2">
+                <Loader2 size={18} className="animate-spin" />
+                جاري الحفظ...
+              </span>
+            ) : 'حفظ التغييرات'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  // عناصر القائمة المرتبة للجوال (مطابقة لفكرة الصورة الأولى)
+  const mobileMenuItems: {
+    key: Tab;
+    label: string;
+    subtitle?: string;
+    icon: any;
+    count?: number;
+    badge?: string;
+    renderContent: () => JSX.Element;
+  }[] = isBusiness
+    ? [
+        {
+          key: 'edit',
+          label: 'تحديث بيانات المنشأة',
+          subtitle: displayName,
+          icon: UserCog,
+          renderContent: renderEditAndVerificationSection,
+        },
+        {
+          key: 'jobs',
+          label: 'إدارة الشفتات والمتقدمين',
+          icon: Briefcase,
+          count: businessJobs.length,
+          renderContent: renderJobsSection,
+        },
+        {
+          key: 'wallet',
+          label: 'المحفظة وسجل العمليات',
+          icon: WalletIcon,
+          count: transactions.length,
+          renderContent: renderWalletSection,
+        },
+        {
+          key: 'orders',
+          label: 'طلبات الخدمات',
+          icon: ClipboardList,
+          count: myOrders.length,
+          renderContent: renderOrdersSection,
+        },
+      ]
+    : [
+        {
+          key: 'edit',
+          label: 'تحديث البيانات الشخصية والتوثيق',
+          subtitle: isVerified ? 'حساب موثق' : verificationStatus === 'pending' ? 'التوثيق قيد المراجعة' : 'ارفع البطاقة للتوثيق',
+          icon: UserCog,
+          badge: !isVerified ? (verificationStatus === 'pending' ? 'قيد المراجعة' : 'غير موثق') : undefined,
+          renderContent: renderEditAndVerificationSection,
+        },
+        {
+          key: 'services',
+          label: 'خبراتي وخدماتي',
+          icon: Sparkles,
+          count: myListings.length,
+          renderContent: renderServicesSection,
+        },
+        {
+          key: 'jobs',
+          label: 'طلبات الشفتات المقدّمة',
+          icon: Briefcase,
+          count: myApplications.length,
+          renderContent: renderJobsSection,
+        },
+        {
+          key: 'wallet',
+          label: 'المحفظة وسجل العمليات',
+          icon: WalletIcon,
+          count: transactions.length,
+          renderContent: renderWalletSection,
+        },
+        {
+          key: 'orders',
+          label: 'الطلبات',
+          icon: ClipboardList,
+          count: myOrders.length,
+          renderContent: renderOrdersSection,
+        },
+        {
+          key: 'reviews',
+          label: 'التقييمات',
+          icon: Star,
+          count: myReviews.length,
+          renderContent: renderReviewsSection,
+        },
+      ];
+
   return (
-    <div className="pb-20 md:pb-8">
-      <div className="mx-auto max-w-4xl px-4 py-6">
+    <div className="pb-24 md:pb-8 overflow-x-hidden">
+      {/* =========================================================
+          1. واجهة الجوال الحديثة (بطاقة رصيد علوية بتدرج الشعار + قائمة مرتبة)
+         ========================================================= */}
+      <div className="md:hidden mx-auto max-w-lg px-4 pt-4 space-y-4">
+        {/* بطاقة الرصيد في أعلى الصفحة بتدرج شعار مِهرة — تنقل مباشرة إلى /wallet */}
+        <div
+          onClick={handleMobileCardToWallet}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') handleMobileCardToWallet();
+          }}
+          className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#414998] via-primary-600 to-[#2d9dcc] p-5 text-white shadow-xl shadow-primary-900/20 active:scale-[0.99] transition-transform cursor-pointer select-none"
+        >
+          {/* نقش هندسي زخرفي في الزاوية السفلية */}
+          <div
+            className="pointer-events-none absolute -bottom-10 -left-10 h-44 w-44 rounded-full border-[18px] border-white/10"
+            aria-hidden="true"
+          />
+          <div
+            className="pointer-events-none absolute -bottom-2 -left-2 h-28 w-28 rounded-full border-[10px] border-dashed border-white/15"
+            aria-hidden="true"
+          />
+          <div
+            className="pointer-events-none absolute -top-12 -right-12 h-36 w-36 rounded-full bg-white/10 blur-2xl"
+            aria-hidden="true"
+          />
+
+          {/* الصف العلوي داخل البطاقة: اسم الحساب يمين + شعار مِهرة يسار */}
+          <div className="relative flex items-start justify-between gap-3">
+            <div>
+              <span className="text-xs font-medium text-white/80 block">حساب</span>
+              <h2 className="text-xl font-black tracking-tight text-white mt-0.5">
+                ريال يمني
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-2 rounded-2xl bg-white/15 backdrop-blur-md px-3 py-1.5 border border-white/20">
+              <img
+                src="/logo.png"
+                alt="مِهرة"
+                className="h-6 w-6 object-contain brightness-0 invert"
+              />
+              <span className="text-sm font-black text-white">مِهرة</span>
+            </div>
+          </div>
+
+          {/* الرصيد المخفي / الظاهر */}
+          <div className="relative mt-5 mb-4">
+            <div className="flex items-baseline gap-2" dir="ltr">
+              <span className="text-2xl font-black tracking-wider text-white">
+                {showBalance ? formatYER(walletBalance) : '••••••'}
+              </span>
+              <span className="text-xs font-bold text-white/85">YER</span>
+            </div>
+          </div>
+
+          {/* الصف السفلي: تلميح سجل العمليات + أيقونة العين */}
+          <div className="relative flex items-center justify-between pt-2 border-t border-white/15">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-white/90">
+              <History size={14} />
+              اضغط على البطاقة لعرض سجل العمليات
+            </span>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowBalance((prev) => !prev);
+              }}
+              aria-label={showBalance ? 'إخفاء الرصيد' : 'إظهار الرصيد'}
+              className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 hover:bg-white/25 text-white transition-colors"
+            >
+              {showBalance ? <Eye size={19} /> : <EyeOff size={19} />}
+            </button>
+          </div>
+        </div>
+
+        {/* بطاقة تعريف سريعة للمستخدم */}
+        <div className="rounded-2xl bg-white px-4 py-3 border border-slate-100 shadow-sm flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            {profile.avatar_url ? (
+              <img
+                src={profile.avatar_url}
+                alt={displayName}
+                className="h-11 w-11 rounded-xl bg-slate-50 object-cover ring-1 ring-slate-200 shrink-0"
+              />
+            ) : (
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-100 text-base font-black text-primary-700 shrink-0">
+                {displayName.charAt(0)}
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <p className="text-sm font-black text-slate-800 truncate">{displayName}</p>
+                {isVerified && <ShieldCheck size={15} className="text-blue-600 shrink-0" />}
+              </div>
+              <p className="text-[11px] text-slate-500 truncate">
+                {DEFAULT_CITY}{pExtra.district ? ` - ${pExtra.district}` : ''} • {isBusiness ? 'حساب منشأة' : 'كادر ضيافة'}
+              </p>
+            </div>
+          </div>
+
+          {!isBusiness && (
+            <span
+              className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                pExtra.is_available_now !== false
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              {pExtra.is_available_now !== false ? 'متاح الآن' : 'غير متاح'}
+            </span>
+          )}
+        </div>
+
+        {/* قائمة الأقسام المرتبة (أكورديون نظيف مثل الصورة الأولى) */}
+        <div className="space-y-2.5">
+          {mobileMenuItems.map((item) => {
+            const Icon = item.icon;
+            const isOpen = mobileOpenTab === item.key;
+            return (
+              <div
+                key={item.key}
+                className="rounded-2xl bg-white border border-slate-100 shadow-sm overflow-hidden transition-all"
+              >
+                <button
+                  type="button"
+                  onClick={() => toggleMobileSection(item.key)}
+                  className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-right active:bg-slate-50 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                        isOpen
+                          ? 'bg-primary-600 text-white'
+                          : 'bg-primary-50 text-primary-700'
+                      }`}
+                    >
+                      <Icon size={18} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-slate-800 truncate">
+                          {item.label}
+                        </span>
+                        {item.count !== undefined && item.count > 0 && (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                            {item.count}
+                          </span>
+                        )}
+                      </div>
+                      {item.subtitle && (
+                        <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                          {item.subtitle}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {item.badge && (
+                      <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-bold">
+                        {item.badge}
+                      </span>
+                    )}
+                    <ChevronDown
+                      size={18}
+                      className={`text-slate-400 transition-transform duration-200 ${
+                        isOpen ? 'rotate-180 text-primary-600' : ''
+                      }`}
+                    />
+                  </div>
+                </button>
+
+                {isOpen && (
+                  <div className="border-t border-slate-100 bg-slate-50/50 p-3.5">
+                    {item.renderContent()}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {/* صف مشاركة منصة مِهرة */}
+          <button
+            type="button"
+            onClick={handleSharePlatform}
+            className="w-full rounded-2xl bg-white border border-slate-100 shadow-sm px-4 py-3.5 flex items-center justify-between gap-3 text-right active:bg-slate-50 transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent-50 text-accent-600">
+                <Share2 size={18} />
+              </div>
+              <span className="text-sm font-bold text-slate-800">
+                {shareCopied ? 'تم نسخ رابط المنصة!' : 'شارك منصة مِهرة'}
+              </span>
+            </div>
+          </button>
+
+          {/* صف تسجيل الخروج */}
+          <button
+            type="button"
+            onClick={() => {
+              signOut();
+              navigate('/');
+            }}
+            className="w-full rounded-2xl bg-white border border-error-100 shadow-sm px-4 py-3.5 flex items-center justify-between gap-3 text-right active:bg-error-50 transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-error-50 text-error-600">
+                <LogOut size={18} />
+              </div>
+              <span className="text-sm font-bold text-error-600">تسجيل خروج</span>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      {/* =========================================================
+          2. واجهة الكمبيوتر الأصلية بالكامل (بدون أي تغيير)
+         ========================================================= */}
+      <div className="hidden md:block mx-auto max-w-4xl px-4 py-6">
         {/* Profile header */}
         <div className="card overflow-hidden mb-6">
           <div className="relative h-32 overflow-hidden bg-gradient-to-l from-primary-600 to-primary-800">
@@ -751,11 +1786,11 @@ export default function ProfilePage() {
                 <img
                   src={profile.avatar_url}
                   alt={displayName}
-                  className="h-20 w-20 sm:h-24 sm:w-24 rounded-2xl bg-slate-50 object-cover p-1 ring-4 ring-white shadow-lg"
+                  className="h-24 w-24 rounded-2xl bg-slate-50 object-cover p-1 ring-4 ring-white shadow-lg"
                   onError={(e) => { e.currentTarget.style.display = 'none'; e.currentTarget.nextElementSibling?.classList.remove('hidden'); }}
                 />
               ) : null}
-              <div className={`flex h-20 w-20 sm:h-24 sm:w-24 items-center justify-center rounded-2xl bg-primary-100 text-3xl font-black text-primary-700 ring-4 ring-white shadow-lg ${profile.avatar_url ? 'hidden' : ''}`}>
+              <div className={`flex h-24 w-24 items-center justify-center rounded-2xl bg-primary-100 text-3xl font-black text-primary-700 ring-4 ring-white shadow-lg ${profile.avatar_url ? 'hidden' : ''}`}>
                 {displayName.charAt(0)}
               </div>
               <div className="flex-1 pb-1">
@@ -794,7 +1829,7 @@ export default function ProfilePage() {
                 <button
                   type="button"
                   onClick={() => signOut()}
-                  className="btn-ghost !bg-error-50 !text-error-600 hidden sm:flex"
+                  className="btn-ghost !bg-error-50 !text-error-600 flex"
                 >
                   <LogOut size={18} />
                   خروج
@@ -855,7 +1890,7 @@ export default function ProfilePage() {
 
         {/* Real Wallet Banner */}
         <div
-          onClick={() => setTab('wallet')}
+          onClick={() => navigate('/wallet')}
           className="card mb-6 flex cursor-pointer items-center justify-between gap-4 border-emerald-100 bg-emerald-50/60 p-4 transition-colors hover:bg-emerald-50"
         >
           <div className="flex items-center gap-3">
@@ -869,7 +1904,7 @@ export default function ProfilePage() {
               </p>
             </div>
           </div>
-          <span className="text-sm font-bold text-emerald-700 bg-emerald-100/50 px-4 py-2 rounded-xl hidden sm:block">
+          <span className="text-sm font-bold text-emerald-700 bg-emerald-100/50 px-4 py-2 rounded-xl">
             عرض العمليات
           </span>
         </div>
@@ -893,703 +1928,18 @@ export default function ProfilePage() {
           ))}
         </div>
 
-        {/* JOBS TAB (للمنشآت والأفراد) */}
-        {tab === 'jobs' && (
-          <div>
-            {isBusiness ? (
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-bold text-slate-800">الشفتات المنشورة والمتقدمون</h2>
-                  <Link to="/post-job" className="btn-primary !px-4 !py-2 !text-sm">
-                    <Plus size={18} />
-                    طلب شفت جديد
-                  </Link>
-                </div>
-
-                {businessJobs.length === 0 ? (
-                  <div className="card p-10 text-center">
-                    <Briefcase size={36} className="mx-auto text-slate-300 mb-3" />
-                    <p className="text-slate-500 font-bold mb-1">لم تنشر أي طلب شفت بعد</p>
-                    <p className="text-xs text-slate-400 mb-4">انشر احتياج مطعمك أو الكافيه في {DEFAULT_CITY} (باريستا، كاشير، طباخ، نادل) واستقبل المتقدمين فوراً.</p>
-                    <Link to="/post-job" className="btn-primary">
-                      <Plus size={18} />
-                      انشر أول شفت
-                    </Link>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {businessJobs.map((job) => {
-                      const appsCount = Array.isArray(job.applications) ? job.applications.length : 0;
-                      return (
-                        <div key={job.id} className="card p-5">
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div>
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <h3 className="text-base font-black text-slate-800">{job.title}</h3>
-                                <span className={`badge ${job.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>
-                                  {job.status === 'published' ? 'نشط' : 'مغلق'}
-                                </span>
-                                <span className="badge bg-amber-50 text-amber-800">
-                                  {JOB_TYPE_LABELS[job.job_type] || job.job_type}
-                                </span>
-                              </div>
-                              <p className="text-xs text-slate-500 mt-1">
-                                {job.city || DEFAULT_CITY}{job.district ? ` - ${job.district}` : ''} • نُشر بتاريخ {new Date(job.created_at).toLocaleDateString('ar-YE')}
-                              </p>
-                            </div>
-
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setSelectedJobApplicants({
-                                    jobTitle: job.title,
-                                    list: job.applications || [],
-                                  })
-                                }
-                                className="btn-primary !px-3.5 !py-2 !text-xs"
-                              >
-                                <Users size={15} />
-                                المتقدمون ({appsCount})
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleToggleJobStatus(job.id, job.status)}
-                                className="btn-ghost !bg-slate-100 !px-3 !py-2 !text-xs"
-                              >
-                                {job.status === 'published' ? 'إغلاق الإعلان' : 'إعادة فتح'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteJob(job.id)}
-                                className="rounded-xl bg-error-50 p-2 text-error-600 hover:bg-error-100"
-                                title="حذف الإعلان"
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-lg font-bold text-slate-800">طلبات الشفتات التي قدّمت عليها</h2>
-                  <Link to="/jobs" className="btn-primary !px-4 !py-2 !text-sm">
-                    <Briefcase size={16} />
-                    تصفح الشفتات
-                  </Link>
-                </div>
-
-                {myApplications.length === 0 ? (
-                  <div className="card p-10 text-center">
-                    <Briefcase size={36} className="mx-auto text-slate-300 mb-3" />
-                    <p className="text-slate-500 font-bold mb-4">لم تتقدم لأي شفت بعد</p>
-                    <Link to="/jobs" className="btn-primary">
-                      استكشف الشفتات المتاحة في {DEFAULT_CITY}
-                    </Link>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {myApplications.map((app) => (
-                      <div key={app.id} className="card p-4 flex items-center justify-between gap-3">
-                        <div>
-                          <p className="font-black text-slate-800">{app.job?.title || 'شفت'}</p>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            {app.job?.business?.business_name || app.job?.business?.full_name || 'مطعم / كافيه'} • {app.job?.city || DEFAULT_CITY}{app.job?.district ? ` - ${app.job.district}` : ''}
-                          </p>
-                        </div>
-                        <span
-                          className={`badge ${
-                            app.status === 'accepted'
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : app.status === 'rejected'
-                              ? 'bg-error-100 text-error-700'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {app.status === 'accepted'
-                            ? 'تم القبول للتواصل'
-                            : app.status === 'rejected'
-                            ? 'لم يتم الاختيار'
-                            : 'قيد المراجعة'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* SERVICES TAB */}
-        {tab === 'services' && !isBusiness && (
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-slate-800">خبراتي وخدماتي</h2>
-              <Link to="/add-skill" className="btn-primary !px-4 !py-2 !text-sm">
-                <Plus size={18} />
-                إضافة خبرة / خدمة
-              </Link>
-            </div>
-            {myListings.length === 0 ? (
-              <div className="card p-8 text-center">
-                <p className="text-slate-400 mb-4">لم تنشر أي خبرة أو خدمة بعد</p>
-                <Link to="/add-skill" className="btn-primary">
-                  <Plus size={18} />
-                  سجّل خبرتك الآن
-                </Link>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {myListings.map((l) => (
-                  <div key={l.id} className="flex flex-col">
-                    <div className="relative">
-                      <ListingCard listing={l} />
-                      {l.status === 'pending' && (
-                        <span className="absolute top-2 right-2 z-10 badge bg-accent-100 text-accent-700 shadow-sm">
-                          بانتظار المراجعة
-                        </span>
-                      )}
-                      {l.status === 'hidden' && (
-                        <span className="absolute top-2 right-2 z-10 badge bg-slate-200 text-slate-600 shadow-sm">
-                          مخفية
-                        </span>
-                      )}
-                      {l.status === 'rejected' && (
-                        <span className="absolute top-2 right-2 z-10 badge bg-error-100 text-error-700 shadow-sm">
-                          مرفوضة
-                        </span>
-                      )}
-                    </div>
-
-                    {l.status === 'rejected' && (
-                      <div className="mt-2 rounded-xl border border-error-200 bg-error-50 p-3 text-xs text-error-800">
-                        <div className="flex items-center gap-1.5 font-bold text-error-700 mb-1">
-                          <AlertCircle size={14} className="shrink-0" />
-                          <span>تم رفض هذه الخدمة من الإدارة</span>
-                        </div>
-                        {l.rejection_reason && (
-                          <p className="leading-relaxed text-error-700">
-                            <span className="font-bold">السبب:</span> {l.rejection_reason}
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="mt-2 flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openEditListing(l)}
-                        className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
-                          l.status === 'rejected'
-                            ? 'bg-primary-600 text-white hover:bg-primary-700'
-                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                        }`}
-                      >
-                        {l.status === 'rejected' ? (
-                          <>
-                            <RefreshCw size={14} />
-                            تعديل وإعادة إرسال
-                          </>
-                        ) : (
-                          <>
-                            <Edit3 size={14} />
-                            تعديل
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteListing(l.id)}
-                        className="flex items-center justify-center rounded-xl bg-error-50 p-2 text-error-600 hover:bg-error-100 transition-colors"
-                        title="حذف"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {tab === 'orders' && (
-          <div>
-            <h2 className="text-lg font-bold text-slate-800 mb-4">طلباتي</h2>
-            {myOrders.length === 0 ? (
-              <div className="card p-8 text-center">
-                <ClipboardList size={32} className="mx-auto text-slate-300 mb-3" />
-                <p className="text-slate-400">لا توجد طلبات بعد</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {myOrders.map((order) => (
-                  <Link key={order.id} to={`/listings/${order.listing_id}`} className="card p-4 flex items-center gap-3 card-hover">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary-50">
-                      <ClipboardList size={20} className="text-primary-600" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-bold text-slate-800 truncate">{order.listing?.service_name}</p>
-                      <p className="text-sm text-slate-500">
-                        {profile.id === order.provider_id ? order.client?.full_name : order.provider?.full_name}
-                      </p>
-                    </div>
-                    <span className={`badge ${
-                      order.status === 'new' ? 'bg-blue-100 text-blue-700' :
-                      order.status === 'in_progress' ? 'bg-accent-100 text-accent-700' :
-                      order.status === 'completed' ? 'bg-success-100 text-success-700' :
-                      'bg-error-100 text-error-700'
-                    }`}>
-                      {order.status === 'new' ? 'جديد' : order.status === 'in_progress' ? 'قيد التنفيذ' : order.status === 'completed' ? 'مكتمل' : 'ملغي'}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* WALLET TAB */}
-        {tab === 'wallet' && (
-          <div className="space-y-4 animate-fade-in">
-            <h2 className="text-lg font-bold text-slate-800">سجل العمليات المالية</h2>
-            <div className="card overflow-hidden">
-              {transactions.length === 0 ? (
-                <div className="p-10 text-center">
-                  <ArrowRightLeft size={32} className="mx-auto text-slate-300 mb-3" />
-                  <p className="text-slate-400">لا توجد عمليات مالية في محفظتك حتى الآن</p>
-                </div>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {transactions.map(tx => {
-                    const isPositive = ['deposit', 'refund'].includes(tx.type);
-                    const isDone = ['completed', 'complete'].includes(tx.status);
-                    return (
-                      <div key={tx.id} className="p-4 flex items-center justify-between hover:bg-slate-50 transition-colors">
-                        <div className="flex items-center gap-3">
-                          <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${isPositive ? 'bg-emerald-100 text-emerald-600' : 'bg-rose-100 text-rose-600'}`}>
-                            <ArrowRightLeft size={18} />
-                          </div>
-                          <div>
-                            <p className="font-bold text-slate-800">{tx.description || getTxTypeLabel(tx.type)}</p>
-                            <p className="text-xs text-slate-500">{new Date(tx.created_at).toLocaleDateString('ar-YE', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
-                          </div>
-                        </div>
-                        <div className="text-left">
-                          <p className={`font-black ${isPositive ? 'text-emerald-600' : 'text-slate-800'}`} dir="ltr">
-                            {isPositive ? '+' : '-'}{formatYER(Number(tx.amount))} ر.ي
-                          </p>
-                          <p className={`text-xs mt-0.5 ${isDone ? 'text-emerald-600' : tx.status === 'pending' ? 'text-accent-600' : 'text-rose-600'}`}>
-                            {isDone ? 'مكتمل' : tx.status === 'pending' ? 'بانتظار التأكيد' : 'مرفوض'}
-                          </p>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {tab === 'reviews' && !isBusiness && (
-          <div>
-            <h2 className="text-lg font-bold text-slate-800 mb-4">التقييمات</h2>
-            {myReviews.length === 0 ? (
-              <div className="card p-8 text-center">
-                <Star size={32} className="mx-auto text-slate-300 mb-3" />
-                <p className="text-slate-400">لا توجد تقييمات بعد</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {myReviews.map((rev) => (
-                  <div key={rev.id} className="card p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="font-bold text-slate-700">{rev.client_name}</span>
-                      <div className="flex items-center gap-0.5">
-                        {[1,2,3,4,5].map((i) => (
-                          <Star key={i} size={14} className={i <= rev.rating ? 'fill-amber-400 text-amber-400' : 'fill-slate-200 text-slate-200'} />
-                        ))}
-                      </div>
-                    </div>
-                    {rev.comment && <p className="text-sm text-slate-600">{rev.comment}</p>}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {tab === 'edit' && (
-          <div className="space-y-6">
-            {/* قسم توثيق الهوية الشخصية للأفراد */}
-            {!isBusiness && (
-              <div className="card p-6 border-2 border-blue-100">
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
-                      <IdCard size={22} />
-                    </div>
-                    <div>
-                      <h2 className="text-lg font-bold text-slate-800">توثيق الهوية الشخصية</h2>
-                      <p className="text-xs text-slate-500">ارفع صورة واضحة للبطاقة الشخصية (أمامي وخلفي) للحصول على شارة (موثق)</p>
-                    </div>
-                  </div>
-                  {isVerified ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-3 py-1 text-xs font-bold text-blue-700">
-                      <ShieldCheck size={15} /> حساب موثق
-                    </span>
-                  ) : verificationStatus === 'pending' ? (
-                    <span className="badge bg-amber-100 text-amber-700">قيد المراجعة</span>
-                  ) : null}
-                </div>
-
-                {isVerified ? (
-                  <div className="rounded-xl bg-blue-50 p-4 text-sm text-blue-800 flex items-center gap-2">
-                    <ShieldCheck size={20} className="text-blue-600 shrink-0" />
-                    <span>تم التحقق من هويتك وتفعيل شارة <strong>(موثق)</strong> بجانب اسمك في جميع نتائج البحث.</span>
-                  </div>
-                ) : (
-                  <div className="space-y-4 mt-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center bg-slate-50/60">
-                        <p className="text-xs font-bold text-slate-700 mb-2">1. الوجه الأمامي للبطاقة *</p>
-                        {frontPreview ? (
-                          <img src={frontPreview} alt="الوجه الأمامي" className="w-full h-36 object-contain rounded-xl bg-white mb-2 border" />
-                        ) : (
-                          <div className="h-36 flex flex-col items-center justify-center text-slate-400 text-xs mb-2">
-                            <Camera size={28} className="mb-1 text-slate-300" />
-                            <span>التقط صورة أو اختر ملفاً</span>
-                          </div>
-                        )}
-                        <label className="btn-ghost !bg-white !border !border-slate-200 !text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
-                          <Camera size={15} />
-                          {frontPreview ? 'تغيير الوجه الأمامي' : 'تصوير / رفع الأمامي'}
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={(e) => handleSelectIdImage('front', e.target.files?.[0])}
-                            className="hidden"
-                          />
-                        </label>
-                      </div>
-
-                      <div className="rounded-2xl border-2 border-dashed border-slate-200 p-4 text-center bg-slate-50/60">
-                        <p className="text-xs font-bold text-slate-700 mb-2">2. الوجه الخلفي للبطاقة *</p>
-                        {backPreview ? (
-                          <img src={backPreview} alt="الوجه الخلفي" className="w-full h-36 object-contain rounded-xl bg-white mb-2 border" />
-                        ) : (
-                          <div className="h-36 flex flex-col items-center justify-center text-slate-400 text-xs mb-2">
-                            <Camera size={28} className="mb-1 text-slate-300" />
-                            <span>التقط صورة أو اختر ملفاً</span>
-                          </div>
-                        )}
-                        <label className="btn-ghost !bg-white !border !border-slate-200 !text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
-                          <Camera size={15} />
-                          {backPreview ? 'تغيير الوجه الخلفي' : 'تصوير / رفع الخلفي'}
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={(e) => handleSelectIdImage('back', e.target.files?.[0])}
-                            className="hidden"
-                          />
-                        </label>
-                      </div>
-                    </div>
-
-                    {idMessage && (
-                      <div className={`rounded-xl px-4 py-3 text-xs font-bold ${
-                        idMessage.type === 'success' ? 'bg-success-50 text-success-700' : 'bg-error-50 text-error-700'
-                      }`}>
-                        {idMessage.text}
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={handleUploadIdentityDocuments}
-                      disabled={uploadingId || !frontFile || !backFile}
-                      className="btn-primary w-full disabled:opacity-50"
-                    >
-                      {uploadingId ? (
-                        <span className="flex items-center justify-center gap-2">
-                          <Loader2 size={18} className="animate-spin" />
-                          جاري ضغط ورفع البطاقة...
-                        </span>
-                      ) : (
-                        <span className="flex items-center justify-center gap-2">
-                          <Upload size={18} />
-                          إرسال البطاقة الشخصية للتوثيق
-                        </span>
-                      )}
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* تعديل البيانات الشخصية أو بيانات المنشأة */}
-            <div className="card p-6">
-              <h2 className="text-lg font-bold text-slate-800 mb-4">
-                {isBusiness ? 'تعديل بيانات المطعم / الكافيه' : 'تعديل الملف الشخصي وتفضيلات الشفتات'}
-              </h2>
-              <div className="space-y-4">
-                <div className="flex items-center gap-4">
-                  {editAvatar ? (
-                    <img src={editAvatar} alt="avatar" className="h-20 w-20 rounded-2xl bg-slate-50 object-cover p-1" />
-                  ) : (
-                    <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-primary-100 text-2xl font-bold text-primary-700">
-                      {displayName.charAt(0) || '?'}
-                    </div>
-                  )}
-                  <label className="btn-ghost !bg-slate-100 cursor-pointer">
-                    <Camera size={18} />
-                    {isBusiness ? 'شعار المنشأة' : 'تغيير الصورة'}
-                    <input type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
-                  </label>
-                </div>
-
-                {isBusiness && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-slate-50 p-4 border border-slate-100">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">اسم المطعم أو الكافيه *</label>
-                      <input
-                        type="text"
-                        value={editBusinessName}
-                        onChange={(e) => setEditBusinessName(e.target.value)}
-                        className="input-field !bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">نوع النشاط</label>
-                      <select
-                        value={editBusinessType}
-                        onChange={(e) => setEditBusinessType(e.target.value)}
-                        className="input-field !bg-white"
-                      >
-                        <option value="">اختر نوع النشاط</option>
-                        {BUSINESS_TYPES.map((t) => (
-                          <option key={t} value={t}>{t}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-2">
-                    {isBusiness ? 'اسم المسؤول / المدير *' : 'الاسم الكامل *'}
-                  </label>
-                  <input type="text" value={editName} onChange={(e) => setEditName(e.target.value)} className="input-field" />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-sm font-bold text-slate-700 mb-2">رقم الهاتف / واتساب</label>
-                    <div className="relative">
-                      <Phone size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input type="tel" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className="input-field !pr-10" dir="ltr" />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-bold text-slate-700 mb-2">المدينة</label>
-                    <select value={editCity} onChange={(e) => setEditCity(e.target.value)} className="input-field">
-                      <option value={DEFAULT_CITY}>{DEFAULT_CITY}</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-sm font-bold text-slate-700 mb-2">الحي / المنطقة في {DEFAULT_CITY}</label>
-                    <select
-                      value={editDistrict}
-                      onChange={(e) => setEditDistrict(e.target.value)}
-                      className="input-field"
-                    >
-                      <option value="">اختر الحي في {DEFAULT_CITY}</option>
-                      {ALL_SANAA_DISTRICTS.map((d) => (
-                        <option key={d} value={d}>حي {d}</option>
-                      ))}
-                      <option value="أخرى">حي آخر (اكتبه يدوياً)</option>
-                    </select>
-                  </div>
-                  {editDistrict === 'أخرى' && (
-                    <div>
-                      <label className="block text-sm font-bold text-slate-700 mb-2">اسم الحي في {DEFAULT_CITY}</label>
-                      <input
-                        type="text"
-                        value={editCustomDistrict}
-                        onChange={(e) => setEditCustomDistrict(e.target.value)}
-                        placeholder="اكتب اسم الحي..."
-                        className="input-field"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {/* حقول التوفر والبحث عن عمل للأفراد */}
-                {!isBusiness && (
-                  <div className="rounded-2xl bg-slate-50 p-4 space-y-4 border border-slate-100">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-sm font-bold text-slate-800">حالة التوفر للشفتات الفورية</p>
-                        <p className="text-xs text-slate-500">يمنحك أولوية في الظهور للمطاعم والكافيهات في {DEFAULT_CITY}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setIsAvailableNow(!isAvailableNow)}
-                        className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors ${
-                          isAvailableNow ? 'bg-emerald-600' : 'bg-slate-300'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
-                            isAvailableNow ? '-translate-x-6' : '-translate-x-1'
-                          }`}
-                        />
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-200/60">
-                      <div>
-                        <p className="text-sm font-bold text-slate-800">البحث عن شفتات وعمل جزئي</p>
-                        <p className="text-xs text-slate-500">إظهار ملفك للمطاعم والكافيهات الباحثة عن موظفي شفتات</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setOpenToWork(!openToWork)}
-                        className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors ${
-                          openToWork ? 'bg-primary-600' : 'bg-slate-300'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
-                            openToWork ? '-translate-x-6' : '-translate-x-1'
-                          }`}
-                        />
-                      </button>
-                    </div>
-
-                    {openToWork && (
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-2">
-                          التخصصات التي ترغب بالعمل بها:
-                        </label>
-                        <div className="flex flex-wrap gap-2">
-                          {HOSPITALITY_ROLES.map((role) => {
-                            const selected = desiredRoles.includes(role);
-                            return (
-                              <button
-                                key={role}
-                                type="button"
-                                onClick={() => toggleDesiredRole(role)}
-                                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
-                                  selected
-                                    ? 'bg-amber-500 text-white'
-                                    : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'
-                                }`}
-                              >
-                                {selected ? '✓ ' : ''}{role}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">سنوات الخبرة في الضيافة والمطاعم</label>
-                      <input
-                        type="number"
-                        min="0"
-                        max="50"
-                        value={editExperienceYears}
-                        onChange={(e) => setEditExperienceYears(Number(e.target.value))}
-                        className="input-field !bg-white"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-2">
-                        <Clock size={14} className="text-primary-600" />
-                        أوقات / ورديات العمل المتاحة لديك:
-                      </label>
-                      <div className="flex flex-wrap gap-2">
-                        {SHIFT_OPTIONS.map((shift) => {
-                          const selected = availableShifts.includes(shift.value);
-                          return (
-                            <button
-                              key={shift.value}
-                              type="button"
-                              onClick={() => toggleShift(shift.value)}
-                              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
-                                selected
-                                  ? 'bg-primary-600 text-white'
-                                  : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'
-                              }`}
-                            >
-                              {selected ? '✓ ' : ''}{shift.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-sm font-bold text-slate-700 mb-2">
-                    {isBusiness ? 'نبذة عن المطعم / الكافيه وموقعه' : 'نبذة عن خبرتك'}
-                  </label>
-                  <textarea value={editBio} onChange={(e) => setEditBio(e.target.value)} rows={3} className="input-field resize-none" placeholder={isBusiness ? `اكتب تعريفاً مختصراً عن مطعمك أو الكافيه وفروعه في ${DEFAULT_CITY}...` : 'اكتب نبذة قصيرة عن خبرتك في المطاعم أو الكافيهات...'} />
-                </div>
-
-                {profileError && (
-                  <div className="flex items-center gap-2 rounded-xl bg-error-50 px-4 py-3 text-sm text-error-700">
-                    <AlertCircle size={18} className="shrink-0" />
-                    <span>{profileError}</span>
-                  </div>
-                )}
-
-                {profileSaved && (
-                  <div className="flex items-center gap-2 rounded-xl bg-success-50 px-4 py-3 text-sm text-success-700">
-                    <CheckCircle size={18} />
-                    تم حفظ التغييرات بنجاح
-                  </div>
-                )}
-
-                <button type="button" onClick={handleSaveProfile} disabled={savingProfile} className="btn-primary w-full">
-                  {savingProfile ? (
-                    <span className="flex items-center gap-2">
-                      <Loader2 size={18} className="animate-spin" />
-                      جاري الحفظ...
-                    </span>
-                  ) : 'حفظ التغييرات'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => { signOut(); navigate('/'); }}
-                  className="btn-ghost !bg-error-50 !text-error-600 w-full sm:hidden"
-                >
-                  <LogOut size={18} />
-                  تسجيل الخروج
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        {/* Tab Contents */}
+        {tab === 'jobs' && renderJobsSection()}
+        {tab === 'services' && !isBusiness && renderServicesSection()}
+        {tab === 'orders' && renderOrdersSection()}
+        {tab === 'wallet' && renderWalletSection()}
+        {tab === 'reviews' && !isBusiness && renderReviewsSection()}
+        {tab === 'edit' && renderEditAndVerificationSection()}
       </div>
 
-      {/* نافذة استعراض المتقدمين للشفت */}
+      {/* =========================================================
+          3. النوافذ المنبثقة المشتركة (المتقدمون + تعديل الخدمة)
+         ========================================================= */}
       {selectedJobApplicants && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4"
@@ -1684,7 +2034,6 @@ export default function ProfilePage() {
         </div>
       )}
 
-      {/* نافذة تعديل الخدمة وإعادة إرسالها للمراجعة */}
       {editingListing && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4"

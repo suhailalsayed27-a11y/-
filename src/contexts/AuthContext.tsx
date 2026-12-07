@@ -22,6 +22,39 @@ type ExtendedProfile = Profile & {
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+const CACHED_PROFILE_KEY = 'mahara_cached_profile_v1';
+
+function readCachedProfile(): Profile | null {
+  try {
+    const raw = localStorage.getItem(CACHED_PROFILE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ExtendedProfile;
+    if (!parsed || !parsed.id || isAccountBlocked(parsed)) {
+      localStorage.removeItem(CACHED_PROFILE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProfile(prof: Profile | null) {
+  try {
+    if (!prof) {
+      localStorage.removeItem(CACHED_PROFILE_KEY);
+      return;
+    }
+    // حفظ نسخة خفيفة بدون أي بيانات ضخمة
+    const safeCopy = { ...prof };
+    if (safeCopy.avatar_url && safeCopy.avatar_url.startsWith('data:')) {
+      safeCopy.avatar_url = null;
+    }
+    localStorage.setItem(CACHED_PROFILE_KEY, JSON.stringify(safeCopy));
+  } catch {
+    // تجاهل امتلاء التخزين المحلي
+  }
+}
 
 function clearPendingSignupStorage() {
   localStorage.removeItem('pending_account_type');
@@ -43,12 +76,17 @@ function isAccountBlocked(prof: ExtendedProfile | null | undefined): boolean {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(() => readCachedProfile());
   const [loading, setLoading] = useState(true);
 
   const loadingUserIdRef = useRef<string | null>(null);
   const loadedUserIdRef = useRef<string | null>(null);
   const pushSubscribedForRef = useRef<string | null>(null);
+
+  const applyProfile = (nextProfile: Profile | null) => {
+    setProfile(nextProfile);
+    writeCachedProfile(nextProfile);
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -58,14 +96,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then(({ data }) => {
         if (!mounted) return;
         setSession(data.session);
+
         if (data.session) {
+          const cached = readCachedProfile();
+          const matchesUser =
+            cached &&
+            (cached.auth_user_id === data.session.user.id || cached.id === data.session.user.id);
+
+          if (matchesUser) {
+            setProfile(cached);
+            // إنهاء حالة التحميل فوراً طالما الجلسة والبيانات المخزنة متطابقة، والتحديث يتم في الخلفية
+            setLoading(false);
+          } else if (cached) {
+            applyProfile(null);
+          }
+
           loadProfile(data.session.user);
         } else {
+          applyProfile(null);
           setLoading(false);
         }
       })
       .catch(() => {
-        if (mounted) setLoading(false);
+        if (mounted) {
+          setLoading(false);
+        }
       });
 
     const { data: authListener } = supabase.auth.onAuthStateChange((event, newSession) => {
@@ -73,8 +128,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(newSession);
 
       if (newSession) {
-        // تجنب إعادة الجلب المزدوج إذا تم تحميل نفس المستخدم للتو
         if (event === 'INITIAL_SESSION' && loadedUserIdRef.current === newSession.user.id) {
+          setLoading(false);
           return;
         }
         loadProfile(newSession.user, event === 'USER_UPDATED');
@@ -82,7 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loadingUserIdRef.current = null;
         loadedUserIdRef.current = null;
         pushSubscribedForRef.current = null;
-        setProfile(null);
+        applyProfile(null);
         setLoading(false);
       }
     });
@@ -93,7 +148,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // اشتراك لحظي (Realtime) لتحديث بيانات الملف الشخصي (مثل التوثيق أو التعديل) فوراً دون تحديث الصفحة
+  // اشتراك لحظي (Realtime) لتحديث بيانات الملف الشخصي فوراً دون تحديث الصفحة
   useEffect(() => {
     const profileId = profile?.id;
     if (!profileId) return;
@@ -113,10 +168,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (isAccountBlocked(updated)) {
             await supabase.auth.signOut();
             setSession(null);
-            setProfile(null);
+            applyProfile(null);
             return;
           }
-          setProfile(updated);
+          applyProfile(updated);
         }
       )
       .subscribe();
@@ -157,7 +212,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (isAccountBlocked(typedProfile)) {
           await supabase.auth.signOut();
           setSession(null);
-          setProfile(null);
+          applyProfile(null);
           return;
         }
 
@@ -191,9 +246,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         clearPendingSignupStorage();
         loadedUserIdRef.current = user.id;
-        setProfile(activeProfile);
+        applyProfile(activeProfile);
 
-        // الاشتراك في إشعارات الدفع مرة واحدة فقط لكل جلسة
         if (pushSubscribedForRef.current !== activeProfile.id) {
           pushSubscribedForRef.current = activeProfile.id;
           subscribeToPushNotifications(activeProfile.id).catch(console.error);
@@ -238,7 +292,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearPendingSignupStorage();
       const finalProfile = (created as Profile) || null;
       loadedUserIdRef.current = user.id;
-      setProfile(finalProfile);
+      applyProfile(finalProfile);
 
       if (finalProfile && pushSubscribedForRef.current !== finalProfile.id) {
         pushSubscribedForRef.current = finalProfile.id;
@@ -265,13 +319,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (data.user) {
       const { data: prof } = await supabase
         .from('profiles')
-        .select('is_admin, is_disabled, is_suspended, status')
+        .select('*')
         .or(`auth_user_id.eq.${data.user.id},id.eq.${data.user.id}`)
         .maybeSingle();
 
       if (isAccountBlocked(prof as ExtendedProfile | null)) {
         await supabase.auth.signOut();
+        applyProfile(null);
         return { error: 'تم تعطيل هذا الحساب من قبل الإدارة. يرجى التواصل مع الدعم.' };
+      }
+
+      if (prof) {
+        applyProfile(prof as Profile);
       }
     }
 
@@ -298,7 +357,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loadedUserIdRef.current = null;
       pushSubscribedForRef.current = null;
       setSession(null);
-      setProfile(null);
+      applyProfile(null);
     }
   }
 

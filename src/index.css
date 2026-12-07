@@ -8,9 +8,13 @@
   --color-primary: #414998;
   --color-primary-dark: #303778;
   --color-accent: #2d9dcc;
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
 }
 
-* {
+*,
+*::before,
+*::after {
   -webkit-tap-highlight-color: transparent;
   box-sizing: border-box;
 }
@@ -18,8 +22,11 @@
 html,
 body,
 #root {
+  width: 100%;
   max-width: 100%;
   overflow-x: hidden;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
 }
 
 html {
@@ -31,6 +38,17 @@ body {
   direction: rtl;
   background-color: #f8fafc;
   color: #1e293b;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* منع تكبير الشاشة التلقائي في Safari iOS عند التركيز على الحقول */
+@media screen and (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
 
 ::-webkit-scrollbar {
@@ -78,6 +96,14 @@ body {
   }
 }
 
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -87,6 +113,7 @@ body {
 }
 
 /* إخفاء علامة منصة Bolt */
-div[class*="bolt-badge"], a[href*="bolt.new"] {
+div[class*="bolt-badge"],
+a[href*="bolt.new"] {
   display: none !important;
 }
