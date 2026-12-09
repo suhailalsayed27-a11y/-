@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
-import { DEFAULT_CITY, SANAA_DISTRICTS } from '@/types';
+import { DEFAULT_CITY, SANAA_DISTRICTS, HOSPITALITY_ROLES } from '@/types';
 
 const ALL_SANAA_DISTRICTS = Array.from(
   new Set([
@@ -44,6 +44,7 @@ export default function PostJobPage() {
   const navigate = useNavigate();
   const { profile, session, loading: authLoading } = useAuth();
 
+  const [roleCategory, setRoleCategory] = useState('');
   const [title, setTitle] = useState('');
   const [jobType, setJobType] = useState('shift');
 
@@ -81,9 +82,9 @@ export default function PostJobPage() {
     }
   }, [profile?.district, district]);
 
+  // النشر متاح لحسابات الشركات والمنشآت فقط
   const isBusiness = (profile?.account_type as string) === 'business';
-  const isAdmin = Boolean(profile?.is_admin);
-  const canPostJob = isBusiness || isAdmin;
+  const canPostJob = isBusiness;
   const todayIso = new Date().toISOString().split('T')[0];
 
   const handleAddShiftDate = (value?: string) => {
@@ -114,6 +115,7 @@ export default function PostJobPage() {
       return;
     }
 
+    const trimmedRoleCategory = roleCategory.trim();
     const trimmedTitle = title.trim();
     const trimmedDescription = description.trim();
     const trimmedAddress = address.trim();
@@ -128,8 +130,8 @@ export default function PostJobPage() {
         ? [...shiftDates, shiftDateInput].sort()
         : shiftDates;
 
-    if (!trimmedTitle || !finalDistrict || !trimmedAddress || !trimmedDescription) {
-      setError(`يرجى تعبئة جميع الحقول المطلوبة (بما في ذلك الحي والعنوان التفصيلي في ${DEFAULT_CITY}).`);
+    if (!trimmedRoleCategory || !trimmedTitle || !finalDistrict || !trimmedAddress || !trimmedDescription) {
+      setError(`يرجى تعبئة جميع الحقول المطلوبة (بما في ذلك التخصص، الحي، والعنوان التفصيلي في ${DEFAULT_CITY}).`);
       return;
     }
 
@@ -157,12 +159,10 @@ export default function PostJobPage() {
       return;
     }
 
-    const dbIsAdmin = userProfile.is_admin === true;
     const isBlocked =
-      !dbIsAdmin &&
-      (userProfile.is_disabled === true ||
-        userProfile.status === 'suspended' ||
-        userProfile.status === 'banned');
+      userProfile.is_disabled === true ||
+      userProfile.status === 'suspended' ||
+      userProfile.status === 'banned';
 
     if (isBlocked) {
       setError('تم إيقاف حسابك من قِبل الإدارة، لا يمكنك نشر طلبات شفتات حالياً.');
@@ -170,14 +170,15 @@ export default function PostJobPage() {
       return;
     }
 
-    if (!dbIsAdmin && userProfile.account_type !== 'business') {
-      setError('نشر طلبات الشفتات متاح لحسابات المطاعم والكافيهات والمنشآت فقط.');
+    if (userProfile.account_type !== 'business') {
+      setError('نشر طلبات الشفتات متاح لحسابات الشركات والمطاعم والكافيهات فقط.');
       setSaving(false);
       return;
     }
 
     const { error: insertError } = await supabase.from('jobs').insert({
       business_id: userProfile.id,
+      role_category: trimmedRoleCategory,
       title: trimmedTitle,
       job_type: jobType,
       shift_dates: finalShiftDates,
@@ -227,18 +228,18 @@ export default function PostJobPage() {
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-accent-50 text-accent-600 mb-4">
               <Building2 size={32} />
             </div>
-            <h1 className="text-xl font-black text-slate-900 mb-2">هذه الصفحة مخصصة للمطاعم والكافيهات</h1>
+            <h1 className="text-xl font-black text-slate-900 mb-2">هذه الصفحة مخصصة للمطاعم والكافيهات والشركات</h1>
             <p className="text-sm text-slate-500 max-w-md mx-auto leading-relaxed mb-6">
               حسابك الحالي مسجل كـ{' '}
               <span className="font-bold text-slate-700">باحث عن شفت / كادر ضيافة</span>
-              . نشر طلبات الشفتات متاح لحسابات المطاعم والكافيهات والمنشآت في {DEFAULT_CITY} فقط.
+              . نشر طلبات الشفتات متاح لحسابات الشركات والمنشآت في {DEFAULT_CITY} فقط.
             </p>
             <div className="flex flex-wrap justify-center gap-3">
               <Link to="/jobs" className="btn-primary">
                 تصفح الشفتات المتاحة
               </Link>
-              <Link to="/profile" className="btn-ghost !bg-slate-100">
-                الذهاب للملف الشخصي
+              <Link to="/add-skill" className="btn-ghost !bg-slate-100">
+                إضافة خبرتي في كوادر الضيافة
               </Link>
             </div>
           </div>
@@ -263,16 +264,42 @@ export default function PostJobPage() {
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">المسمى الوظيفي المطلوب *</label>
-                <input
-                  type="text"
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="مثال: باريستا شفت مسائي، كاشير، طباخ، نادل صالة..."
-                  className="input-field"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">التخصص المطلوب *</label>
+                  <select
+                    required
+                    value={roleCategory}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setRoleCategory(val);
+                      if (!title.trim() && val && val !== 'عام') {
+                        setTitle(val);
+                      }
+                    }}
+                    className="input-field"
+                  >
+                    <option value="">اختر التخصص...</option>
+                    {HOSPITALITY_ROLES.map((role) => (
+                      <option key={role} value={role}>
+                        {role}
+                      </option>
+                    ))}
+                    <option value="عام">تخصص آخر / عام</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">عنوان الإعلان / المسمى *</label>
+                  <input
+                    type="text"
+                    required
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="مثال: باريستا شفت مسائي، كاشير..."
+                    className="input-field"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

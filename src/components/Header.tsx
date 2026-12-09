@@ -16,7 +16,7 @@ export default function Header() {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const isBusiness = profile?.account_type === 'business';
+  const isBusiness = (profile?.account_type as string) === 'business';
   const displayName = (profile as any)?.business_name || profile?.full_name || 'مستخدم مِهرة';
 
   useEffect(() => {
@@ -35,7 +35,7 @@ export default function Header() {
 
   const navLinks = [
     { to: '/jobs', label: 'سوق الشفتات', icon: Briefcase },
-    { to: '/talents', label: 'كوادر الضيافة', icon: Users },
+    { to: '/talents', label: 'الموظفون المتاحون', icon: Users },
     { to: '/services', label: 'الخبرات والخدمات', icon: Sparkles },
   ];
 
@@ -104,7 +104,7 @@ export default function Header() {
                 className="btn-primary !px-2.5 !py-1.5 !text-[11px] sm:!px-4 sm:!py-2.5 sm:!text-sm !rounded-xl shrink-0"
               >
                 <Plus size={15} className="sm:w-[18px] sm:h-[18px]" />
-                <span>سجّل خبرتك</span>
+                <span>أضف خبرتك</span>
               </Link>
             )}
           </div>
@@ -144,7 +144,7 @@ export default function Header() {
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-sm font-bold text-slate-800 truncate">{displayName}</p>
                       <span className="shrink-0 rounded-full bg-primary-50 px-2 py-0.5 text-[10px] font-bold text-primary-700">
-                        {isBusiness ? 'منشأة' : 'كادر'}
+                        {isBusiness ? 'منشأة' : 'فرد'}
                       </span>
                     </div>
                     <p className="text-xs text-slate-400 truncate mt-0.5">{profile.email}</p>

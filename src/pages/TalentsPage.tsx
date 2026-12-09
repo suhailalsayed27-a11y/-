@@ -1,8 +1,8 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Users, Search, MapPin, ShieldCheck, MessageSquare,
-  Briefcase, Loader2, Clock, UserCheck, AlertCircle
+  Briefcase, Loader2, Clock, UserCheck, AlertCircle, Plus
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -24,13 +24,13 @@ interface TalentProfile {
 }
 
 const ROLE_FILTERS = [
-  'الكل',
-  'باريستا',
-  'كاشير',
-  'طباخ',
-  'نادل',
-  'ضيافة',
-  'إشراف',
+  { id: 'الكل', label: 'الكل' },
+  { id: 'باريستا', label: 'باريستا' },
+  { id: 'كاشير', label: 'كاشير' },
+  { id: 'طباخ', label: 'طباخ' },
+  { id: 'نادل', label: 'نادل صالة' },
+  { id: 'ضيافة', label: 'ضيافة وتجهيز' },
+  { id: 'إشراف', label: 'إشراف وإدارة' },
 ];
 
 const ALL_SANAA_DISTRICTS = Array.from(
@@ -50,6 +50,88 @@ const ALL_SANAA_DISTRICTS = Array.from(
   ])
 );
 
+// أيقونات خطية دقيقة (Line Art) مخصصة لكل تخصص مع لمسة لون منصة مِهرة
+function getRoleLogoSvg(roleId: string) {
+  switch (roleId) {
+    case 'باريستا':
+      return (
+        <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none">
+          <path d="M12 15h16l-1.8 18H13.8L12 15z" stroke="#1E293B" strokeWidth="1.8" strokeLinejoin="round" />
+          <path d="M12.6 20.5h14.8l-.6 6.5H13.2l-.6-6.5z" className="fill-primary-600" />
+          <path d="M10 15h20v-2.5a1.5 1.5 0 0 0-1.5-1.5h-17A1.5 1.5 0 0 0 10 12.5V15z" stroke="#1E293B" strokeWidth="1.8" />
+          <path d="M17 7.5c0-1.3 1.2-1.8 1.2-3M23 7.5c0-1.3 1.2-1.8 1.2-3" stroke="#1E293B" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'كاشير':
+      return (
+        <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none">
+          <rect x="8" y="18" width="24" height="13" rx="2.5" stroke="#1E293B" strokeWidth="1.8" />
+          <rect x="12" y="8" width="16" height="10" rx="2" className="fill-primary-600" stroke="#1E293B" strokeWidth="1.8" />
+          <path d="M15 12h10" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" />
+          <circle cx="14" cy="23" r="1.2" fill="#1E293B" />
+          <circle cx="20" cy="23" r="1.2" fill="#1E293B" />
+          <circle cx="26" cy="23" r="1.2" fill="#1E293B" />
+          <path d="M13 27.5h14" stroke="#1E293B" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'طباخ':
+      return (
+        <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none">
+          <path
+            d="M12 22v8h16v-8c3.3 0 6-2.4 6-5.3S31.3 11.4 28 11.4c-.6 0-1.2.1-1.8.3A6.8 6.8 0 0 0 20 7.5a6.8 6.8 0 0 0-6.2 4.2c-.6-.2-1.2-.3-1.8-.3-3.3 0-6 2.4-6 5.3S8.7 22 12 22z"
+            stroke="#1E293B"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+          />
+          <rect x="12" y="26" width="16" height="5" rx="1.2" className="fill-primary-600" stroke="#1E293B" strokeWidth="1.8" />
+          <path d="M16.5 17.5v3.5M20 16.5v4.5M23.5 17.5v3.5" stroke="#1E293B" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'نادل':
+      return (
+        <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none">
+          <path d="M9 25a11 11 0 0 1 22 0H9z" stroke="#1E293B" strokeWidth="1.8" strokeLinejoin="round" />
+          <circle cx="20" cy="11.5" r="2.2" className="fill-primary-600" stroke="#1E293B" strokeWidth="1.6" />
+          <rect x="6" y="25" width="28" height="4.2" rx="2" className="fill-primary-600" stroke="#1E293B" strokeWidth="1.8" />
+          <path d="M13.5 20.5a6.5 6.5 0 0 1 6.5-5" stroke="#1E293B" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'ضيافة':
+      return (
+        <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none">
+          <rect x="12" y="16" width="11" height="16" rx="2.5" className="fill-primary-600" stroke="#1E293B" strokeWidth="1.8" />
+          <path d="M15.5 16v-4h4v4M12 11h10l3 2" stroke="#1E293B" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M28.5 9.5v3M27 11h3M31.5 14v2M30.5 15h2" stroke="#1E293B" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'إشراف':
+      return (
+        <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none">
+          <rect x="8" y="14" width="24" height="17" rx="3" stroke="#1E293B" strokeWidth="1.8" />
+          <path d="M15 14v-3a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v3" stroke="#1E293B" strokeWidth="1.8" />
+          <path d="M8 20h24v3.5a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V20z" className="fill-primary-600" stroke="#1E293B" strokeWidth="1.6" />
+          <rect x="18" y="19" width="4" height="4" rx="1" fill="#FFFFFF" stroke="#1E293B" strokeWidth="1.5" />
+        </svg>
+      );
+
+    case 'الكل':
+    default:
+      return (
+        <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none">
+          <rect x="9" y="9" width="9" height="9" rx="2" className="fill-primary-600" stroke="#1E293B" strokeWidth="1.8" />
+          <rect x="22" y="9" width="9" height="9" rx="2" stroke="#1E293B" strokeWidth="1.8" />
+          <rect x="9" y="22" width="9" height="9" rx="2" stroke="#1E293B" strokeWidth="1.8" />
+          <rect x="22" y="22" width="9" height="9" rx="2" stroke="#1E293B" strokeWidth="1.8" />
+        </svg>
+      );
+  }
+}
+
 export default function TalentsPage() {
   const navigate = useNavigate();
   const { profile } = useAuth();
@@ -63,6 +145,26 @@ export default function TalentsPage() {
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [onlyVerified, setOnlyVerified] = useState(false);
 
+  // إضافة الخبرة متاحة لحسابات الأفراد فقط (وتُخفى عن حسابات الشركات والمنشآت)
+  const isBusiness = (profile?.account_type as string) === 'business';
+  const canAddSkill = !isBusiness;
+
+  const stripScrollRef = useRef<HTMLDivElement | null>(null);
+  const [activeDot, setActiveDot] = useState(0);
+
+  const handleStripScroll = () => {
+    const el = stripScrollRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    if (maxScroll <= 0) {
+      setActiveDot(0);
+      return;
+    }
+    const progress = Math.abs(el.scrollLeft) / maxScroll;
+    const index = Math.min(2, Math.max(0, Math.round(progress * 2)));
+    setActiveDot(index);
+  };
+
   const fetchTalents = useCallback(async () => {
     setLoading(true);
     setFetchError(null);
@@ -75,7 +177,7 @@ export default function TalentsPage() {
       .order('is_verified', { ascending: false });
 
     if (error) {
-      setFetchError('تعذر تحميل دليل الكوادر حالياً، يرجى المحاولة مرة أخرى.');
+      setFetchError('تعذر تحميل قائمة الموظفين المتاحين حالياً، يرجى المحاولة مرة أخرى.');
       setTalents([]);
     } else {
       setTalents((data as TalentProfile[]) || []);
@@ -135,19 +237,42 @@ export default function TalentsPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-black text-slate-900">كوادر المطاعم والكافيهات</h1>
+              <h1 className="text-2xl font-black text-slate-900">الموظفون المتاحون</h1>
               <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-bold text-primary-700">
                 <MapPin size={12} />
                 {DEFAULT_CITY}
               </span>
             </div>
             <p className="text-sm text-slate-500 mt-1">
-              استعرض الكوادر الجاهزة للشفتات والعمل الجزئي في أحياء {DEFAULT_CITY} وتواصل معهم مباشرة
+              استعرض أصحاب الخبرة الجاهزين للشفتات والعمل الجزئي في أحياء {DEFAULT_CITY} وتواصل معهم مباشرة
             </p>
           </div>
-          <Link to="/jobs" className="btn-primary !px-4 !py-2.5 !text-sm self-start">
-            تصفح الشفتات المتاحة
-          </Link>
+
+          <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
+            <Link
+              to="/jobs"
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-sm font-bold text-slate-700 border border-slate-200/90 shadow-sm hover:bg-slate-50 hover:border-slate-300 transition-all active:scale-[0.98]"
+            >
+              <Briefcase size={16} className="text-primary-600" />
+              <span>الشفتات المتاحة</span>
+            </Link>
+
+            {canAddSkill && (
+              <Link
+                to="/add-skill"
+                className="group relative inline-flex items-center justify-center gap-2.5 overflow-hidden rounded-2xl bg-gradient-to-l from-[#414998] via-primary-600 to-[#2d9dcc] px-5 py-2.5 text-sm font-black text-white shadow-lg shadow-primary-600/25 ring-1 ring-white/15 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary-600/35 active:scale-[0.98]"
+              >
+                <span
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-r from-white/0 via-white/15 to-white/0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+                  aria-hidden="true"
+                />
+                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/20 backdrop-blur-sm transition-transform duration-300 group-hover:rotate-90">
+                  <Plus size={15} strokeWidth={2.75} />
+                </span>
+                <span>أضف خبرتك</span>
+              </Link>
+            )}
+          </div>
         </div>
 
         <div className="rounded-2xl bg-white p-4 border border-slate-200/80 shadow-sm mb-6 space-y-3">
@@ -158,7 +283,7 @@ export default function TalentsPage() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={`ابحث بالاسم أو المهارة في ${DEFAULT_CITY}: باريستا، كاشير، طباخ...`}
+                placeholder={`ابحث بالاسم أو الخبرة في ${DEFAULT_CITY}: باريستا، كاشير، طباخ...`}
                 className="input-field !pr-11"
               />
             </div>
@@ -190,20 +315,82 @@ export default function TalentsPage() {
             </select>
           </div>
 
-          {/* أزرار التخصصات السريعة */}
-          <div className="flex gap-2 overflow-x-auto no-scrollbar pt-1">
+          {/* شريط التخصصات للجوال فقط بالأيقونات الخطية والنقاط السفلية */}
+          <div className="pt-2 md:hidden">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-sm font-black text-slate-900">التخصصات</span>
+              {selectedRole !== 'الكل' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedRole('الكل')}
+                  className="text-xs font-bold text-primary-600"
+                >
+                  عرض الكل
+                </button>
+              )}
+            </div>
+
+            <div
+              ref={stripScrollRef}
+              onScroll={handleStripScroll}
+              className="flex items-start gap-3 overflow-x-auto pb-2 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
+            >
+              {ROLE_FILTERS.map((role) => {
+                const isActive = selectedRole === role.id;
+                return (
+                  <button
+                    key={role.id}
+                    type="button"
+                    onClick={() => setSelectedRole(role.id)}
+                    className="flex flex-col items-center shrink-0 w-[76px] focus:outline-none"
+                  >
+                    <div
+                      className={`flex h-[68px] w-[68px] items-center justify-center rounded-2xl bg-white transition-all duration-200 ${
+                        isActive
+                          ? 'border-2 border-primary-600 shadow-sm'
+                          : 'border border-slate-100 shadow-xs'
+                      }`}
+                    >
+                      {getRoleLogoSvg(role.id)}
+                    </div>
+                    <span
+                      className={`mt-2 text-center text-xs leading-tight line-clamp-2 ${
+                        isActive ? 'font-black text-primary-700' : 'font-bold text-slate-800'
+                      }`}
+                    >
+                      {role.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-center gap-1.5 mt-1">
+              {[0, 1, 2].map((dotIdx) => (
+                <span
+                  key={dotIdx}
+                  className={`h-1.5 rounded-full transition-all duration-200 ${
+                    activeDot === dotIdx ? 'w-4 bg-primary-600' : 'w-1.5 bg-slate-300'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* أزرار التخصصات للكمبيوتر والشاشات الكبيرة */}
+          <div className="hidden md:flex gap-2 overflow-x-auto no-scrollbar pt-1">
             {ROLE_FILTERS.map((role) => (
               <button
-                key={role}
+                key={role.id}
                 type="button"
-                onClick={() => setSelectedRole(role)}
+                onClick={() => setSelectedRole(role.id)}
                 className={`shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                  selectedRole === role
+                  selectedRole === role.id
                     ? 'bg-primary-600 text-white'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
-                {role === 'الكل' ? 'جميع التخصصات' : role}
+                {role.id === 'الكل' ? 'جميع التخصصات' : role.label}
               </button>
             ))}
           </div>
@@ -261,7 +448,7 @@ export default function TalentsPage() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredTalents.map((person) => {
-              const displayName = person.full_name?.trim() || 'كادر مِهرة';
+              const displayName = person.full_name?.trim() || 'موظف في مِهرة';
               const isSelf = profile?.id === person.id;
               const combinedTags = [
                 ...(person.skills || []),

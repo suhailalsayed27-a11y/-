@@ -54,8 +54,13 @@ export interface Profile {
   account_type: AccountType;
   is_admin: boolean;
   is_disabled: boolean;
+  is_suspended?: boolean;
+  status?: string | null;
   provider_verified: boolean;
   is_verified?: boolean;
+  verification_status?: string | null;
+  id_front_url?: string | null;
+  id_back_url?: string | null;
   provider_status: ProviderStatus;
   bio: string | null;
   skills: string[];
@@ -64,6 +69,7 @@ export interface Profile {
   open_to_work?: boolean;
   is_available_now?: boolean;
   experience_years?: number | null;
+  commitment_score?: number | null;
   business_name?: string | null;
   business_type?: string | null;
   commercial_reg_url?: string | null;

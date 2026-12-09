@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   MapPin, LogOut, Plus, ClipboardList, Star, ShieldCheck, Phone, Briefcase,
   Camera, X, CheckCircle, Loader2, AlertCircle, Wallet as WalletIcon,
   ArrowRightLeft, Edit3, Trash2, RefreshCw, IdCard, Upload, Clock,
-  Building2, Users, MessageSquare, UserCheck, XCircle, Eye, EyeOff,
+  Users, MessageSquare, UserCheck, XCircle, Eye, EyeOff,
   ChevronDown, Share2, UserCog, Sparkles, History
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -117,6 +117,7 @@ export default function ProfilePage() {
   const { profile, session, loading, signOut, refreshProfile } = useAuth();
   const { categories, services } = useStaticData();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const isBusiness = (profile?.account_type as string) === 'business';
   const [openSection, setOpenSection] = useState<Tab | null>(null);
@@ -128,6 +129,8 @@ export default function ProfilePage() {
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const mobileEditSectionRef = useRef<HTMLDivElement>(null);
   const desktopEditSectionRef = useRef<HTMLDivElement>(null);
+  const mobileExperienceRef = useRef<HTMLDivElement>(null);
+  const desktopExperienceRef = useRef<HTMLDivElement>(null);
   const [scrollProgress, setScrollProgress] = useState<number>(0);
 
   const [myListings, setMyListings] = useState<UserListing[]>([]);
@@ -187,6 +190,29 @@ export default function ProfilePage() {
       navigate('/auth/signin', { state: { from: '/profile' } });
     }
   }, [session, loading, navigate]);
+
+  // فتح قسم الخبرة أو التعديل تلقائياً عند القدوم من رابط ?focus=experience أو ?tab=edit
+  useEffect(() => {
+    if (!profile) return;
+    const focusParam = searchParams.get('focus');
+    const tabParam = searchParams.get('tab') as Tab | null;
+
+    if (focusParam === 'experience') {
+      setOpenSection('edit');
+      setOpenToWork(true);
+      setTimeout(() => {
+        const target =
+          window.innerWidth >= 768
+            ? desktopExperienceRef.current || desktopEditSectionRef.current
+            : mobileExperienceRef.current || mobileEditSectionRef.current;
+        target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 150);
+      setSearchParams({}, { replace: true });
+    } else if (tabParam && ['services', 'jobs', 'orders', 'reviews', 'edit', 'wallet'].includes(tabParam)) {
+      setOpenSection(tabParam);
+      setSearchParams({}, { replace: true });
+    }
+  }, [profile, searchParams, setSearchParams]);
 
   const fetchUserData = useCallback(async () => {
     if (!profile) return;
@@ -288,7 +314,6 @@ export default function ProfilePage() {
       );
     }
 
-    // جلب الرصيد والمعاملات من wallet_accounts و wallets بكل المعرفات المحتملة
     const candidateIds = Array.from(
       new Set([session?.user?.id, profile.id].filter((v): v is string => Boolean(v)))
     );
@@ -608,7 +633,6 @@ export default function ProfilePage() {
     let finalAvatarUrl = editAvatar;
 
     try {
-      // رفع الصورة الشخصية المضغوطة إلى Storage بدلاً من حفظ Base64 في قاعدة البيانات
       if (avatarFile && session?.user) {
         const avatarBuffer = await prepareImageForUpload(avatarFile, 512, 0.82);
         const uid = session.user.id;
@@ -721,6 +745,18 @@ export default function ProfilePage() {
     }, 100);
   };
 
+  const handleOpenExperienceForm = () => {
+    setOpenSection('edit');
+    setOpenToWork(true);
+    setTimeout(() => {
+      const target =
+        window.innerWidth >= 768
+          ? desktopExperienceRef.current || desktopEditSectionRef.current
+          : mobileExperienceRef.current || mobileEditSectionRef.current;
+      target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 100);
+  };
+
   const handleCarouselScroll = () => {
     const el = carouselRef.current;
     if (!el) return;
@@ -772,14 +808,12 @@ export default function ProfilePage() {
 
   const availableEditServices = services.filter((s) => s.category_id === editCategoryId);
 
-  // حساب الحركة الانسيابية البطيئة لكل بطاقة في الجوال (0: المحفظة، 1: المعلومات الشخصية)
   const walletCardScale = 1 - scrollProgress * 0.06;
   const walletCardOpacity = 1 - scrollProgress * 0.22;
   const infoCardScale = 0.94 + scrollProgress * 0.06;
   const infoCardOpacity = 0.78 + scrollProgress * 0.22;
   const activeCardIndex = scrollProgress < 0.5 ? 0 : 1;
 
-  // محتوى كل قسم مشترك بين الجوال واللابتوب بنفس المنطق وقاعدة البيانات
   const renderJobsSection = () => (
     <div>
       {isBusiness ? (
@@ -915,20 +949,43 @@ export default function ProfilePage() {
 
   const renderServicesSection = () => (
     <div>
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-base md:text-lg font-bold text-slate-800">خبراتي وخدماتي</h2>
-        <Link to="/add-skill" className="btn-primary !px-3.5 !py-2 !text-xs md:!text-sm">
-          <Plus size={16} />
-          إضافة خبرة / خدمة
-        </Link>
+      <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
+        <div>
+          <h2 className="text-base md:text-lg font-bold text-slate-800">خدماتي المنشورة في السوق</h2>
+          <p className="text-xs text-slate-500">الخدمات المستقلة المعروضة للطلب المباشر في سوق الخدمات</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleOpenExperienceForm}
+            className="btn-ghost !bg-amber-50 !text-amber-800 hover:!bg-amber-100 !px-3 !py-2 !text-xs font-bold"
+          >
+            <UserCheck size={15} />
+            تعديل خبرتي للشفتات
+          </button>
+          <Link to="/add-skill" className="btn-primary !px-3.5 !py-2 !text-xs md:!text-sm">
+            <Plus size={16} />
+            نشر خدمة جديدة
+          </Link>
+        </div>
       </div>
       {myListings.length === 0 ? (
         <div className="card p-8 text-center">
-          <p className="text-slate-400 mb-4">لم تنشر أي خبرة أو خدمة بعد</p>
-          <Link to="/add-skill" className="btn-primary">
-            <Plus size={18} />
-            سجّل خبرتك الآن
-          </Link>
+          <p className="text-slate-500 font-bold mb-1">لم تنشر أي خدمة مستقلة بعد</p>
+          <p className="text-xs text-slate-400 mb-4">انشر خدمة بسعر محدد ليطلبها العملاء مباشرة، أو أضف خبرتك للعمل بالشفتات.</p>
+          <div className="flex items-center justify-center gap-2.5 flex-wrap">
+            <Link to="/add-skill" className="btn-primary">
+              <Plus size={18} />
+              نشر خدمة جديدة
+            </Link>
+            <button
+              type="button"
+              onClick={handleOpenExperienceForm}
+              className="btn-ghost !bg-slate-100 !text-slate-700 font-bold"
+            >
+              إضافة خبرتي للشفتات
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1007,16 +1064,27 @@ export default function ProfilePage() {
 
   const renderOrdersSection = () => (
     <div>
-      <h2 className="text-base md:text-lg font-bold text-slate-800 mb-4">طلباتي</h2>
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-base md:text-lg font-bold text-slate-800">طلباتي</h2>
+        <Link
+          to="/orders"
+          className="text-xs font-bold text-primary-700 bg-primary-50 hover:bg-primary-100 px-3 py-1.5 rounded-full transition-colors"
+        >
+          عرض جميع الطلبات ←
+        </Link>
+      </div>
       {myOrders.length === 0 ? (
         <div className="card p-8 text-center">
           <ClipboardList size={32} className="mx-auto text-slate-300 mb-3" />
-          <p className="text-slate-400">لا توجد طلبات بعد</p>
+          <p className="text-slate-400 mb-3">لا توجد طلبات بعد</p>
+          <Link to="/orders" className="btn-ghost !bg-slate-100 !text-xs font-bold">
+            الذهاب إلى صفحة الطلبات
+          </Link>
         </div>
       ) : (
         <div className="space-y-3">
           {myOrders.map((order) => (
-            <Link key={order.id} to={`/listings/${order.listing_id}`} className="card p-4 flex items-center gap-3 card-hover">
+            <Link key={order.id} to={`/orders/${order.id}`} className="card p-4 flex items-center gap-3 card-hover">
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 shrink-0">
                 <ClipboardList size={20} className="text-primary-600" />
               </div>
@@ -1119,7 +1187,7 @@ export default function ProfilePage() {
     </div>
   );
 
-  const renderEditAndVerificationSection = () => (
+  const renderEditAndVerificationSection = (isDesktop = false) => (
     <div className="space-y-5 md:space-y-6">
       {/* قسم توثيق الهوية الشخصية للأفراد */}
       {!isBusiness && (
@@ -1230,7 +1298,7 @@ export default function ProfilePage() {
       {/* تعديل البيانات الشخصية أو بيانات المنشأة */}
       <div className="card p-4 md:p-6">
         <h2 className="text-base md:text-lg font-bold text-slate-800 mb-4">
-          {isBusiness ? 'تعديل بيانات المطعم / الكافيه' : 'تعديل الملف الشخصي وتفضيلات الشفتات'}
+          {isBusiness ? 'تعديل بيانات المطعم / الكافيه' : 'تعديل الملف الشخصي والخبرة للعمل بالشفتات'}
         </h2>
         <div className="space-y-4">
           <div className="flex items-center gap-4">
@@ -1327,9 +1395,20 @@ export default function ProfilePage() {
             )}
           </div>
 
-          {/* حقول التوفر والبحث عن عمل للأفراد */}
+          {/* حقول التوفر والخبرة للعمل بالشفتات للأفراد */}
           {!isBusiness && (
-            <div className="rounded-2xl bg-slate-50 p-4 space-y-4 border border-slate-100">
+            <div
+              ref={isDesktop ? desktopExperienceRef : mobileExperienceRef}
+              className="rounded-2xl bg-amber-50/50 p-4 space-y-4 border-2 border-amber-200/80"
+            >
+              <div className="flex items-center gap-2 border-b border-amber-200/60 pb-2.5">
+                <Briefcase size={18} className="text-amber-600 shrink-0" />
+                <div>
+                  <h3 className="text-sm font-black text-slate-800">بطاقة الخبرة والعمل بالشفتات</h3>
+                  <p className="text-[11px] text-slate-500">تُظهر هذه البيانات ملفك للمطاعم والكافيهات في صفحة «الموظفون المتاحون»</p>
+                </div>
+              </div>
+
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-bold text-slate-800">حالة التوفر للشفتات الفورية</p>
@@ -1350,10 +1429,10 @@ export default function ProfilePage() {
                 </button>
               </div>
 
-              <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200/60">
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-amber-200/50">
                 <div>
-                  <p className="text-sm font-bold text-slate-800">البحث عن شفتات وعمل جزئي</p>
-                  <p className="text-xs text-slate-500">إظهار ملفك للمطاعم والكافيهات الباحثة عن موظفي شفتات</p>
+                  <p className="text-sm font-bold text-slate-800">إظهار ملفي في دليل الموظفين المتاحين</p>
+                  <p className="text-xs text-slate-500">السماح للمنشآت بدعوتك للشفتات والعمل الجزئي</p>
                 </div>
                 <button
                   type="button"
@@ -1373,7 +1452,7 @@ export default function ProfilePage() {
               {openToWork && (
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-2">
-                    التخصصات التي ترغب بالعمل بها:
+                    التخصصات التي تجيدها وترغب بالعمل بها:
                   </label>
                   <div className="flex flex-wrap gap-2">
                     {HOSPITALITY_ROLES.map((role) => {
@@ -1385,7 +1464,7 @@ export default function ProfilePage() {
                           onClick={() => toggleDesiredRole(role)}
                           className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
                             selected
-                              ? 'bg-amber-500 text-white'
+                              ? 'bg-amber-500 text-white shadow-sm'
                               : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'
                           }`}
                         >
@@ -1439,9 +1518,19 @@ export default function ProfilePage() {
 
           <div>
             <label className="block text-sm font-bold text-slate-700 mb-2">
-              {isBusiness ? 'نبذة عن المطعم / الكافيه وموقعه' : 'نبذة عن خبرتك'}
+              {isBusiness ? 'نبذة عن المطعم / الكافيه وموقعه' : 'نبذة عن خبرتك السابقة'}
             </label>
-            <textarea value={editBio} onChange={(e) => setEditBio(e.target.value)} rows={3} className="input-field resize-none" placeholder={isBusiness ? `اكتب تعريفاً مختصراً عن مطعمك أو الكافيه وفروعه في ${DEFAULT_CITY}...` : 'اكتب نبذة قصيرة عن خبرتك في المطاعم أو الكافيهات...'} />
+            <textarea
+              value={editBio}
+              onChange={(e) => setEditBio(e.target.value)}
+              rows={3}
+              className="input-field resize-none"
+              placeholder={
+                isBusiness
+                  ? `اكتب تعريفاً مختصراً عن مطعمك أو الكافيه وفروعه في ${DEFAULT_CITY}...`
+                  : 'اكتب نبذة قصيرة عن خبرتك السابقة في المطاعم أو الكافيهات...'
+              }
+            />
           </div>
 
           {profileError && (
@@ -1479,7 +1568,7 @@ export default function ProfilePage() {
     icon: any;
     count?: number;
     badge?: string;
-    renderContent: () => JSX.Element;
+    renderContent: (isDesktop?: boolean) => JSX.Element;
   }[] = isBusiness
     ? [
         {
@@ -1490,74 +1579,79 @@ export default function ProfilePage() {
           renderContent: renderEditAndVerificationSection,
         },
         {
+          key: 'orders',
+          label: 'طلباتي',
+          subtitle: myOrders.length > 0 ? `لديك ${myOrders.length} طلب` : 'متابعة طلبات الخدمات',
+          icon: ClipboardList,
+          count: myOrders.length,
+          renderContent: () => renderOrdersSection(),
+        },
+        {
           key: 'jobs',
           label: 'إدارة الشفتات والمتقدمين',
           icon: Briefcase,
           count: businessJobs.length,
-          renderContent: renderJobsSection,
+          renderContent: () => renderJobsSection(),
         },
         {
           key: 'wallet',
           label: 'المحفظة وسجل العمليات',
           icon: WalletIcon,
           count: transactions.length,
-          renderContent: renderWalletSection,
-        },
-        {
-          key: 'orders',
-          label: 'طلبات الخدمات',
-          icon: ClipboardList,
-          count: myOrders.length,
-          renderContent: renderOrdersSection,
+          renderContent: () => renderWalletSection(),
         },
       ]
     : [
         {
           key: 'edit',
-          label: 'تحديث البيانات الشخصية والتوثيق',
-          subtitle: isVerified ? 'حساب موثق' : verificationStatus === 'pending' ? 'التوثيق قيد المراجعة' : 'ارفع البطاقة للتوثيق',
+          label: 'الخبرة والبيانات الشخصية والتوثيق',
+          subtitle:
+            desiredRoles.length > 0
+              ? `التخصصات: ${desiredRoles.slice(0, 2).join('، ')}`
+              : 'أضف تخصصك وسنوات خبرتك للعمل بالشفتات',
           icon: UserCog,
           badge: !isVerified ? (verificationStatus === 'pending' ? 'قيد المراجعة' : 'غير موثق') : undefined,
           renderContent: renderEditAndVerificationSection,
         },
         {
+          key: 'orders',
+          label: 'طلباتي',
+          subtitle: myOrders.length > 0 ? `لديك ${myOrders.length} طلب` : 'متابعة طلبات الخدمات الواردة والصادرة',
+          icon: ClipboardList,
+          count: myOrders.length,
+          renderContent: () => renderOrdersSection(),
+        },
+        {
           key: 'services',
-          label: 'خبراتي وخدماتي',
+          label: 'خدماتي المنشورة',
+          subtitle: 'الخدمات المستقلة المعروضة في السوق',
           icon: Sparkles,
           count: myListings.length,
-          renderContent: renderServicesSection,
+          renderContent: () => renderServicesSection(),
         },
         {
           key: 'jobs',
           label: 'طلبات الشفتات المقدّمة',
           icon: Briefcase,
           count: myApplications.length,
-          renderContent: renderJobsSection,
+          renderContent: () => renderJobsSection(),
         },
         {
           key: 'wallet',
           label: 'المحفظة وسجل العمليات',
           icon: WalletIcon,
           count: transactions.length,
-          renderContent: renderWalletSection,
-        },
-        {
-          key: 'orders',
-          label: 'الطلبات',
-          icon: ClipboardList,
-          count: myOrders.length,
-          renderContent: renderOrdersSection,
+          renderContent: () => renderWalletSection(),
         },
         {
           key: 'reviews',
           label: 'التقييمات',
           icon: Star,
           count: myReviews.length,
-          renderContent: renderReviewsSection,
+          renderContent: () => renderReviewsSection(),
         },
       ];
 
-  // مكون بطاقة المحفظة الموحد
   const renderWalletHeroCard = (isDesktop = false) => (
     <div
       onClick={handleGoToWallet}
@@ -1580,7 +1674,6 @@ export default function ProfilePage() {
           : 'snap-center shrink-0 w-[86%] min-h-[192px] p-5 transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]'
       } relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#414998] via-primary-600 to-[#2d9dcc] text-white shadow-xl shadow-primary-900/20 flex flex-col justify-between cursor-pointer select-none group`}
     >
-      {/* نقش هندسي زخرفي في الزاوية السفلية */}
       <div
         className="pointer-events-none absolute -bottom-10 -left-10 h-44 w-44 rounded-full border-[18px] border-white/10"
         aria-hidden="true"
@@ -1594,7 +1687,6 @@ export default function ProfilePage() {
         aria-hidden="true"
       />
 
-      {/* الصف العلوي داخل البطاقة */}
       <div className="relative flex items-start justify-between gap-3">
         <div>
           <span className="text-xs font-medium text-white/80 block">حساب المحفظة</span>
@@ -1613,7 +1705,6 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* الرصيد المخفي / الظاهر */}
       <div className="relative my-4">
         <div className="flex items-baseline gap-2" dir="ltr">
           <span className="text-2xl md:text-3xl font-black tracking-wider text-white">
@@ -1623,7 +1714,6 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* الصف السفلي: تلميح سجل العمليات + أيقونة العين */}
       <div className="relative flex items-center justify-between pt-2.5 border-t border-white/15">
         <span className="inline-flex items-center gap-1.5 text-[11px] md:text-xs font-bold text-white/90 group-hover:underline">
           <History size={14} />
@@ -1645,7 +1735,6 @@ export default function ProfilePage() {
     </div>
   );
 
-  // مكون بطاقة المعلومات الشخصية الموحد
   const renderPersonalInfoHeroCard = (isDesktop = false) => (
     <div
       onClick={handleOpenPersonalInfo}
@@ -1668,7 +1757,6 @@ export default function ProfilePage() {
           : 'snap-center shrink-0 w-[86%] min-h-[192px] p-5 transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]'
       } relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-800 via-[#31387a] to-[#414998] text-white shadow-xl shadow-slate-900/20 flex flex-col justify-between cursor-pointer select-none group`}
     >
-      {/* نقش هندسي زخرفي متناسق */}
       <div
         className="pointer-events-none absolute -bottom-10 -left-10 h-44 w-44 rounded-full border-[18px] border-white/10"
         aria-hidden="true"
@@ -1678,7 +1766,6 @@ export default function ProfilePage() {
         aria-hidden="true"
       />
 
-      {/* الصف العلوي: الصورة والاسم + شارة التوثيق والحالة */}
       <div className="relative flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-3 min-w-0">
           {profile.avatar_url ? (
@@ -1694,7 +1781,7 @@ export default function ProfilePage() {
           )}
           <div className="min-w-0">
             <span className="text-[11px] font-medium text-white/75 block">
-              {isBusiness ? 'المعلومات الشخصية والمنشأة' : 'المعلومات الشخصية'}
+              {isBusiness ? 'المعلومات الشخصية والمنشأة' : 'المعلومات الشخصية والخبرة'}
             </span>
             <div className="flex items-center gap-1.5 mt-0.5">
               <h2 className="text-base md:text-lg font-black text-white truncate">{displayName}</h2>
@@ -1720,7 +1807,6 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {/* تفاصيل الموقع ورقم الجوال */}
       <div className="relative my-3 grid grid-cols-2 gap-2.5 text-xs">
         <div className="rounded-xl bg-white/10 px-3 py-2 backdrop-blur-sm min-w-0">
           <span className="text-[10px] text-white/65 block">الموقع</span>
@@ -1741,11 +1827,10 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* الصف السفلي: تلميح التعديل */}
       <div className="relative flex items-center justify-between pt-2.5 border-t border-white/15">
         <span className="inline-flex items-center gap-1.5 text-[11px] md:text-xs font-bold text-white/90 group-hover:underline">
           <Edit3 size={13} />
-          اضغط لتعديل البيانات والتوثيق
+          اضغط لتعديل البيانات والخبرة
         </span>
 
         <span className="rounded-lg bg-white/15 px-2.5 py-0.5 text-[10px] md:text-[11px] font-bold text-white/90">
@@ -1755,7 +1840,6 @@ export default function ProfilePage() {
     </div>
   );
 
-  // قائمة الأقسام الموحدة للجوال واللابتوب
   const renderAccordionMenu = (isDesktop = false) => (
     <div className={isDesktop ? 'space-y-3' : 'px-4 space-y-2.5'}>
       {menuItems.map((item) => {
@@ -1828,7 +1912,7 @@ export default function ProfilePage() {
 
             {isOpen && (
               <div className={`border-t border-slate-100 bg-slate-50/50 ${isDesktop ? 'p-6' : 'p-3.5'}`}>
-                {item.renderContent()}
+                {item.renderContent(isDesktop)}
               </div>
             )}
           </div>
@@ -1876,9 +1960,7 @@ export default function ProfilePage() {
 
   return (
     <div className="pb-24 md:pb-12 overflow-x-hidden">
-      {/* =========================================================
-1. واجهة الجوال (بطاقتان قابلتان للسحب الانسيابي + القائمة المرتبة)
-         ========================================================= */}
+      {/* واجهة الجوال */}
       <div className="md:hidden mx-auto max-w-lg pt-4 space-y-4">
         <div>
           <div
@@ -1904,7 +1986,6 @@ export default function ProfilePage() {
             </div>
           </div>
 
-          {/* نقاط المؤشر التفاعلية أسفل البطاقات */}
           <div className="flex items-center justify-center gap-1.5 mt-2">
             {['المحفظة', 'المعلومات الشخصية'].map((label, idx) => {
               const isActive = activeCardIndex === idx;
@@ -1926,23 +2007,17 @@ export default function ProfilePage() {
         {renderAccordionMenu(false)}
       </div>
 
-      {/* =========================================================
-2. واجهة اللابتوب / الكمبيوتر (نفس تصميم الجوال الموحد بتوزيع متجاوب)
-         ========================================================= */}
+      {/* واجهة الكمبيوتر */}
       <div className="hidden md:block mx-auto max-w-4xl px-6 py-8 space-y-6">
-        {/* البطاقتان العلويتان جنباً إلى جنب (بطاقة المحفظة + بطاقة المعلومات الشخصية) */}
         <div className="grid grid-cols-2 gap-5 items-stretch">
           {renderWalletHeroCard(true)}
           {renderPersonalInfoHeroCard(true)}
         </div>
 
-        {/* نفس القائمة المنسدلة المرتبة للجوال بتنسيق مريح للابتوب */}
         {renderAccordionMenu(true)}
       </div>
 
-      {/* =========================================================
-3. النوافذ المنبثقة المشتركة (المتقدمون + تعديل الخدمة)
-         ========================================================= */}
+      {/* نافذة المتقدمين للشفت */}
       {selectedJobApplicants && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4"
@@ -2037,6 +2112,7 @@ export default function ProfilePage() {
         </div>
       )}
 
+      {/* نافذة تعديل الخدمة المنشورة */}
       {editingListing && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4"
@@ -2159,7 +2235,7 @@ export default function ProfilePage() {
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
                   rows={4}
-                  placeholder="اشرح خبرتك بالتفصيل..."
+                  placeholder="اشرح خدمتك بالتفصيل..."
                   className="input-field resize-none"
                 />
               </div>

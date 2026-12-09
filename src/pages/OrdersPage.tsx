@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Inbox, Clock, CheckCircle, XCircle, Loader2, AlertTriangle,
@@ -54,6 +54,58 @@ export default function OrdersPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [, setTick] = useState(0);
 
+  // مراجع شريط التصفية الانسيابي ومؤشر التمرير (مخصص للجوال فقط)
+  const filterBarRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [tabsScrollRatio, setTabsScrollRatio] = useState<{
+    scrollable: boolean;
+    thumbWidth: number;
+    thumbOffset: number;
+  }>({
+    scrollable: false,
+    thumbWidth: 100,
+    thumbOffset: 0,
+  });
+
+  const updateTabsScrollBar = useCallback(() => {
+    const el = filterBarRef.current;
+    if (!el) return;
+    const { scrollWidth, clientWidth, scrollLeft } = el;
+    const maxScroll = scrollWidth - clientWidth;
+    if (maxScroll <= 4) {
+      setTabsScrollRatio({ scrollable: false, thumbWidth: 100, thumbOffset: 0 });
+      return;
+    }
+    const thumbWidth = Math.max(24, Math.round((clientWidth / scrollWidth) * 100));
+    const progress = Math.min(1, Math.max(0, Math.abs(scrollLeft) / maxScroll));
+    const thumbOffset = progress * (100 - thumbWidth);
+    setTabsScrollRatio({
+      scrollable: true,
+      thumbWidth,
+      thumbOffset,
+    });
+  }, []);
+
+  useEffect(() => {
+    updateTabsScrollBar();
+    window.addEventListener('resize', updateTabsScrollBar);
+    return () => window.removeEventListener('resize', updateTabsScrollBar);
+  }, [updateTabsScrollBar, orders.length]);
+
+  const handleSelectFilter = (tabKey: OrderStatus | 'all') => {
+    setFilter(tabKey);
+    if (window.innerWidth < 768) {
+      const targetBtn = tabRefs.current[tabKey];
+      if (targetBtn) {
+        targetBtn.scrollIntoView({
+          behavior: 'smooth',
+          block: 'nearest',
+          inline: 'center',
+        });
+      }
+    }
+  };
+
   useEffect(() => {
     const t = setInterval(() => setTick((v) => v + 1), 30000);
     return () => clearInterval(t);
@@ -82,7 +134,6 @@ export default function OrdersPage() {
 
       const rawOrders = (data as unknown as Order[]) || [];
 
-      // جلب البيانات العامة للمنشآت والكوادر من public_profiles
       const profileIds = Array.from(
         new Set(
           rawOrders
@@ -123,7 +174,6 @@ export default function OrdersPage() {
     loadOrders();
   }, [loadOrders]);
 
-  // فلاتر الحالات مع دمج الحالات المترادفة
   const filtered = orders.filter((o) => {
     if (filter === 'all') return true;
     if (filter === 'new') {
@@ -138,7 +188,6 @@ export default function OrdersPage() {
     return o.status === filter;
   });
 
-  // دوال التحكم المربوطة بـ RPC في قاعدة البيانات
   const handleStart = async (orderId: string) => {
     setActionLoading(true);
     setActionError(null);
@@ -321,6 +370,21 @@ export default function OrdersPage() {
     { key: 'disputed', label: 'نزاعات' },
   ];
 
+  const getTabCount = (key: OrderStatus | 'all') => {
+    if (key === 'all') return orders.length;
+    if (key === 'new')
+      return orders.filter((o) =>
+        ['new', 'pending_payment', 'paid', 'waiting_for_provider'].includes(o.status)
+      ).length;
+    if (key === 'in_progress')
+      return orders.filter((o) => ['accepted', 'in_progress'].includes(o.status)).length;
+    if (key === 'completed')
+      return orders.filter((o) =>
+        ['completed', 'completed_by_customer', 'resolved'].includes(o.status)
+      ).length;
+    return orders.filter((o) => o.status === key).length;
+  };
+
   return (
     <div className="pb-24 md:pb-12 min-h-screen relative">
       <div className="mx-auto max-w-4xl px-4 py-6">
@@ -336,28 +400,76 @@ export default function OrdersPage() {
           </div>
         )}
 
-        <div className="flex gap-2 overflow-x-auto no-scrollbar mb-6 pb-1">
+        {/* 1. شريط التصفية الانسيابي مع مؤشر التمرير (للجوال فقط) */}
+        <div className="md:hidden mb-6">
+          <div
+            ref={filterBarRef}
+            onScroll={updateTabsScrollBar}
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth snap-x py-1"
+          >
+            {filterTabs.map((tab) => {
+              const count = getTabCount(tab.key);
+              const isSelected = filter === tab.key;
+
+              return (
+                <button
+                  key={tab.key}
+                  ref={(el) => {
+                    tabRefs.current[tab.key] = el;
+                  }}
+                  type="button"
+                  onClick={() => handleSelectFilter(tab.key)}
+                  className={`snap-center shrink-0 inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition-all duration-300 active:scale-95 ${
+                    isSelected
+                      ? 'bg-primary-600 text-white shadow-sm shadow-primary-600/25'
+                      : 'bg-white text-slate-600 border border-slate-200/80'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.key !== 'all' && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[11px] font-black ${
+                        isSelected
+                          ? 'bg-white/20 text-white'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {tabsScrollRatio.scrollable && (
+            <div className="mt-2 flex justify-center">
+              <div className="relative h-1.5 w-24 overflow-hidden rounded-full bg-slate-200/90">
+                <div
+                  style={{
+                    width: `${tabsScrollRatio.thumbWidth}%`,
+                    right: `${tabsScrollRatio.thumbOffset}%`,
+                  }}
+                  className="absolute top-0 bottom-0 rounded-full bg-primary-600 transition-[right,width] duration-150 ease-out"
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* 2. شريط التصفية الثابت للابتوب والشاشات الكبيرة */}
+        <div className="hidden md:flex flex-wrap gap-2 mb-6">
           {filterTabs.map((tab) => {
-            let count = 0;
-            if (tab.key === 'all') count = orders.length;
-            else if (tab.key === 'new')
-              count = orders.filter((o) =>
-                ['new', 'pending_payment', 'paid', 'waiting_for_provider'].includes(o.status)
-              ).length;
-            else if (tab.key === 'in_progress')
-              count = orders.filter((o) => ['accepted', 'in_progress'].includes(o.status)).length;
-            else if (tab.key === 'completed')
-              count = orders.filter((o) =>
-                ['completed', 'completed_by_customer', 'resolved'].includes(o.status)
-              ).length;
-            else count = orders.filter((o) => o.status === tab.key).length;
+            const count = getTabCount(tab.key);
+            const isSelected = filter === tab.key;
 
             return (
               <button
                 key={tab.key}
+                type="button"
                 onClick={() => setFilter(tab.key)}
-                className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold transition-colors ${
-                  filter === tab.key
+                className={`rounded-full px-4 py-2 text-sm font-bold transition-colors ${
+                  isSelected
                     ? 'bg-primary-600 text-white'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
@@ -525,7 +637,6 @@ export default function OrdersPage() {
                         <LayoutList size={14} /> تتبع الطلب
                       </button>
 
-                      {/* Quick Actions based on status */}
                       {(isProvider || isAdmin) &&
                         (order.status === 'new' || order.status === 'paid' || order.status === 'waiting_for_provider') && (
                           <button
@@ -623,7 +734,7 @@ export default function OrdersPage() {
         </button>
 
         <button
-          onClick={() => setFilter('disputed')}
+          onClick={() => handleSelectFilter('disputed')}
           className="group flex items-center gap-2 bg-error-50 text-error-700 border border-error-100 shadow-lg px-4 py-3 rounded-full hover:bg-error-100 transition-all active:scale-95"
         >
           <span className="text-sm font-bold hidden sm:block group-hover:block whitespace-nowrap pr-1">

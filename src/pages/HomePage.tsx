@@ -70,6 +70,7 @@ export default function HomePage() {
   const isBusiness = (profile?.account_type as string) === 'business';
   const isAdmin = Boolean(profile?.is_admin);
   const canPostJob = isBusiness || isAdmin;
+  const individualActionPath = profile ? '/create' : '/auth/signup';
 
   useEffect(() => {
     (async () => {
@@ -188,7 +189,7 @@ export default function HomePage() {
             </p>
           </div>
 
-          {/* البطاقتان الرئيسيتان (تظهر في الكمبيوتر فقط داخل الهيرو، وتتحول لبطاقات مدمجة أسفل البحث في الجوال) */}
+          {/* البطاقتان الرئيسيتان (تظهر في الكمبيوتر فقط داخل الهيرو) */}
           <div className="hidden md:grid md:grid-cols-2 gap-4 max-w-4xl mx-auto mb-8">
             {/* بطاقة 1: شفتات ووظائف المطاعم والكافيهات */}
             <div className="rounded-3xl bg-white/10 backdrop-blur-md border border-white/20 p-6 flex flex-col justify-between hover:bg-white/15 transition-all">
@@ -244,21 +245,23 @@ export default function HomePage() {
                 </div>
                 <h2 className="text-2xl font-black text-white mb-2">ملفات الكوادر والخدمات</h2>
                 <p className="text-sm text-primary-100 leading-relaxed mb-5">
-                  استعرض خبرات العاملين في الضيافة وتشغيل المطاعم والكافيهات في {DEFAULT_CITY}، أو سجّل خبرتك لتصلك عروض الشفتات مباشرة.
+                  استعرض خبرات العاملين في الضيافة وتشغيل المطاعم والكافيهات في {DEFAULT_CITY}، أو أضف خبرتك وخدماتك لتصلك العروض مباشرة.
                 </p>
               </div>
               <div className="flex items-center gap-2.5">
                 <Link to="/services" className="btn-accent flex-1 !py-3 !text-sm">
                   <Search size={18} />
-                  تصفح الكوادر
+                  تصفح الخدمات
                 </Link>
-                <Link
-                  to="/add-skill"
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 px-4 py-3 text-sm font-bold text-white transition-colors"
-                >
-                  <Plus size={18} />
-                  سجّل خبرتك
-                </Link>
+                {!isBusiness && (
+                  <Link
+                    to={individualActionPath}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 px-4 py-3 text-sm font-bold text-white transition-colors"
+                  >
+                    <Plus size={18} />
+                    أضف خبرتك
+                  </Link>
+                )}
               </div>
             </div>
           </div>
@@ -371,7 +374,7 @@ export default function HomePage() {
         </svg>
       </section>
 
-      {/* بطاقات الوصول السريع المدمجة للجوال فقط (بنفس التنسيق المتطابق) */}
+      {/* بطاقات الوصول السريع المدمجة للجوال فقط */}
       <section className="md:hidden mx-auto max-w-6xl px-4 -mt-3 relative z-10 space-y-2.5">
         <Link
           to="/jobs"
@@ -443,7 +446,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Categories - في الجوال تظهر أيقونات سريعة مدمجة أعلى الصفحة لسهولة الوصول */}
+      {/* Categories */}
       <section className="mx-auto max-w-6xl px-4 pt-6 pb-2 md:py-14">
         <div className="flex items-center justify-between mb-3.5 md:mb-6">
           <div className="flex items-center gap-2">
@@ -606,9 +609,9 @@ export default function HomePage() {
                     <Briefcase size={20} />
                     تصفح الشفتات المتاحة
                   </Link>
-                  <Link to="/add-skill" className="btn-secondary w-full sm:w-auto !h-12 md:!h-14 !text-base md:!text-lg inline-flex">
+                  <Link to={individualActionPath} className="btn-secondary w-full sm:w-auto !h-12 md:!h-14 !text-base md:!text-lg inline-flex">
                     <Plus size={20} />
-                    سجّل خبرتك الآن
+                    أضف خبرتك أو خدمتك
                   </Link>
                 </>
               )}

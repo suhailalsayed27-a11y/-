@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Briefcase, Search, MapPin, Building2, Clock, Plus,
-  CheckCircle2, Loader2, AlertCircle, ChevronDown, ChevronUp, Calendar
+  CheckCircle2, Loader2, AlertCircle, ChevronDown, ChevronUp, Calendar, Users
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -80,8 +80,9 @@ export default function JobsPage() {
   const [applyError, setApplyError] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<string[]>([]);
 
+  // النشر في صفحة الوظائف متاح لحسابات الشركات والمنشآت فقط
   const isBusiness = (profile?.account_type as string) === 'business';
-  const canPostJob = isBusiness || Boolean(profile?.is_admin);
+  const canPostJob = isBusiness;
 
   const fetchJobs = useCallback(async () => {
     setLoading(true);
@@ -94,7 +95,6 @@ export default function JobsPage() {
 
     const rawJobs = (data as unknown as JobItem[]) || [];
 
-    // جلب بيانات المطاعم والكافيهات العامة من public_profiles
     const businessIds = Array.from(
       new Set(rawJobs.map((j) => j.business_id).filter((v): v is string => Boolean(v)))
     );
@@ -153,6 +153,10 @@ export default function JobsPage() {
       navigate('/auth/signin', { state: { from: '/jobs' } });
       return;
     }
+    if (isBusiness) {
+      setApplyError('التقديم على الشفتات متاح لحسابات الأفراد فقط.');
+      return;
+    }
     if (appliedIds.includes(jobId)) return;
 
     setApplyingId(jobId);
@@ -168,7 +172,7 @@ export default function JobsPage() {
     } else if (error.code === '23505') {
       setAppliedIds((prev) => (prev.includes(jobId) ? prev : [...prev, jobId]));
     } else if (error.code === '42501') {
-      setApplyError('التقديم على الشفتات متاح لحسابات الأفراد وكوادر الضيافة فقط.');
+      setApplyError('التقديم على الشفتات متاح لحسابات الأفراد فقط.');
     } else {
       setApplyError('تعذر إرسال طلب التقديم: ' + error.message);
     }
@@ -213,14 +217,29 @@ export default function JobsPage() {
               شفتات وفرص عمل مرنة لدى المطاعم والكافيهات في أحياء {DEFAULT_CITY}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <Link to="/talents" className="btn-ghost !bg-white border border-slate-200 !text-slate-700 !px-4 !py-2.5 !text-sm font-bold">
-              كوادر الضيافة
+
+          <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
+            <Link
+              to="/talents"
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-sm font-bold text-slate-700 border border-slate-200/90 shadow-sm hover:bg-slate-50 hover:border-slate-300 transition-all active:scale-[0.98]"
+            >
+              <Users size={16} className="text-primary-600" />
+              <span>الموظفون المتاحون</span>
             </Link>
+
             {canPostJob && (
-              <Link to="/post-job" className="btn-accent !px-4 !py-2.5 !text-sm">
-                <Plus size={17} />
-                طلب شفت جديد
+              <Link
+                to="/post-job"
+                className="group relative inline-flex items-center justify-center gap-2.5 overflow-hidden rounded-2xl bg-gradient-to-l from-[#414998] via-primary-600 to-[#2d9dcc] px-5 py-2.5 text-sm font-black text-white shadow-lg shadow-primary-600/25 ring-1 ring-white/15 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary-600/35 active:scale-[0.98]"
+              >
+                <span
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-r from-white/0 via-white/15 to-white/0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+                  aria-hidden="true"
+                />
+                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/20 backdrop-blur-sm transition-transform duration-300 group-hover:rotate-90">
+                  <Plus size={15} strokeWidth={2.75} />
+                </span>
+                <span>طلب شفت جديد</span>
               </Link>
             )}
           </div>
@@ -335,7 +354,6 @@ export default function JobsPage() {
                       </button>
                     )}
 
-                    {/* عرض الموقع التفصيلي (الحي والعنوان في صنعاء) */}
                     {(job.district || job.address) && (
                       <div className="mb-2.5 flex items-start gap-1.5 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
                         <MapPin size={14} className="text-primary-600 shrink-0 mt-0.5" />
@@ -347,7 +365,6 @@ export default function JobsPage() {
                       </div>
                     )}
 
-                    {/* عرض أيام / تواريخ الشفت المحددة */}
                     {shiftDates.length > 0 && (
                       <div className="mb-3 flex flex-wrap items-center gap-1.5">
                         <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500">
