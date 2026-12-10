@@ -2,11 +2,13 @@ import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   Briefcase, Loader2, ArrowRight, AlertCircle, Building2,
-  Calendar, MapPin, Plus, X, CheckCircle2
+  Calendar, MapPin, Plus, X, CheckCircle2, ChevronsUpDown,
+  Banknote, FileText, Sparkles
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { DEFAULT_CITY, SANAA_DISTRICTS, HOSPITALITY_ROLES } from '@/types';
+import { formatYER } from '@/lib/commission';
 
 const ALL_SANAA_DISTRICTS = Array.from(
   new Set([
@@ -200,8 +202,8 @@ export default function PostJobPage() {
 
   if (authLoading) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <Loader2 size={32} className="animate-spin text-primary-600" />
+      <div className="min-h-[60vh] flex items-center justify-center bg-[#F8FAFC]">
+        <Loader2 size={32} className="animate-spin text-[#312E81]" />
       </div>
     );
   }
@@ -210,141 +212,190 @@ export default function PostJobPage() {
 
   const publisherName =
     (profile as unknown as { business_name?: string | null })?.business_name || profile?.full_name;
+  const parsedPreviewSalary = salaryMin.trim() ? Number(salaryMin) : null;
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-24 md:pb-12">
-      <div className="mx-auto max-w-2xl px-4 py-6">
-        <button
-          type="button"
-          onClick={() => navigate(-1)}
-          className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-600 hover:text-primary-600 mb-4"
-        >
-          <ArrowRight size={16} />
-          رجوع
-        </button>
+    <div className="min-h-screen bg-[#F8FAFC] pb-24 md:pb-12">
+      <div className="mx-auto max-w-2xl px-4 pt-5 space-y-4">
+        {/* شريط الرجوع العلوي */}
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white border border-slate-200/85 text-xs font-extrabold text-slate-700 hover:text-[#312E81] hover:border-indigo-200 shadow-2xs transition-all"
+          >
+            <ArrowRight size={15} />
+            <span>رجوع</span>
+          </button>
+
+          <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#EEF2FF] text-[#312E81] border border-indigo-200/70 text-xs font-extrabold">
+            <MapPin size={13} className="text-[#0D9488]" />
+            <span>{DEFAULT_CITY}</span>
+          </span>
+        </div>
 
         {!canPostJob ? (
-          <div className="rounded-3xl bg-white p-8 border border-slate-200/80 shadow-sm text-center">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-accent-50 text-accent-600 mb-4">
-              <Building2 size={32} />
+          <div className="rounded-3xl bg-white p-7 sm:p-10 border border-slate-200/85 shadow-xs text-center space-y-4">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#EEF2FF] to-teal-50 border border-indigo-200/60 text-[#312E81]">
+              <Building2 size={30} />
             </div>
-            <h1 className="text-xl font-black text-slate-900 mb-2">هذه الصفحة مخصصة للمطاعم والكافيهات والشركات</h1>
-            <p className="text-sm text-slate-500 max-w-md mx-auto leading-relaxed mb-6">
-              حسابك الحالي مسجل كـ{' '}
-              <span className="font-bold text-slate-700">باحث عن شفت / كادر ضيافة</span>
-              . نشر طلبات الشفتات متاح لحسابات الشركات والمنشآت في {DEFAULT_CITY} فقط.
-            </p>
-            <div className="flex flex-wrap justify-center gap-3">
-              <Link to="/jobs" className="btn-primary">
-                تصفح الشفتات المتاحة
+            <div className="space-y-1.5">
+              <h1 className="text-lg sm:text-xl font-black text-slate-900">
+                هذه الصفحة مخصصة للمطاعم والكافيهات والشركات
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto leading-relaxed">
+                حسابك الحالي مسجل كـ{' '}
+                <span className="font-extrabold text-slate-800">باحث عن شفت / كادر ضيافة</span>
+                . نشر طلبات الشفتات متاح لحسابات الشركات والمنشآت في {DEFAULT_CITY} فقط.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row justify-center gap-2.5 pt-2">
+              <Link
+                to="/jobs"
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#312E81] hover:bg-[#3730A3] text-white text-xs sm:text-sm font-bold shadow-xs transition-all"
+              >
+                <Briefcase size={16} />
+                <span>تصفح الشفتات المتاحة</span>
               </Link>
-              <Link to="/add-skill" className="btn-ghost !bg-slate-100">
-                إضافة خبرتي في كوادر الضيافة
+              <Link
+                to="/add-skill"
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200/70 text-slate-800 text-xs sm:text-sm font-bold transition-all"
+              >
+                <Sparkles size={16} className="text-[#0D9488]" />
+                <span>إضافة خبرتي في كوادر الضيافة</span>
               </Link>
             </div>
           </div>
         ) : (
-          <div className="rounded-3xl bg-white p-6 sm:p-8 border border-slate-200/80 shadow-sm">
-            <div className="flex items-center justify-between gap-3 mb-6">
-              <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-50 text-accent-600 shrink-0">
-                  <Briefcase size={24} />
+          <div className="space-y-4">
+            {/* بطاقة الترويسة المدمجة */}
+            <section className="bg-white rounded-3xl border border-slate-200/85 p-5 sm:p-6 shadow-xs flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#312E81] to-[#0D9488] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Briefcase size={22} />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <h1 className="text-lg sm:text-xl font-black text-slate-900">
+                  طلب شفت / دوام جزئي جديد
+                </h1>
+                <p className="text-xs text-slate-500 truncate">
+                  النشر باسم المنشأة: <span className="font-extrabold text-[#312E81]">{publisherName}</span>
+                </p>
+              </div>
+            </section>
+
+            {/* بطاقة النموذج */}
+            <form
+              onSubmit={handleSubmit}
+              className="rounded-3xl bg-white p-5 sm:p-7 border border-slate-200/85 shadow-xs space-y-5"
+            >
+              {/* القسم 1: بيانات الوظيفة والتخصص */}
+              <div className="space-y-3.5">
+                <div className="flex items-center gap-2">
+                  <span className="h-4 w-1 rounded-full bg-[#312E81]" />
+                  <h2 className="text-xs sm:text-sm font-black text-slate-900">تفاصيل التخصص ونظام الشفت</h2>
                 </div>
-                <div>
-                  <h1 className="text-xl font-black text-slate-900">طلب شفت / دوام جزئي</h1>
-                  <p className="text-xs text-slate-500">
-                    النشر باسم: <span className="font-bold text-slate-700">{publisherName}</span>
-                  </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">التخصص المطلوب *</label>
+                    <div className="relative">
+                      <select
+                        required
+                        value={roleCategory}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setRoleCategory(val);
+                          if (!title.trim() && val && val !== 'عام') {
+                            setTitle(val);
+                          }
+                        }}
+                        className="w-full appearance-none bg-slate-50/80 border border-slate-200/90 rounded-2xl pr-3.5 pl-9 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all cursor-pointer"
+                      >
+                        <option value="">اختر التخصص...</option>
+                        {HOSPITALITY_ROLES.map((role) => (
+                          <option key={role} value={role}>
+                            {role}
+                          </option>
+                        ))}
+                        <option value="عام">تخصص آخر / عام</option>
+                      </select>
+                      <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
+                        <ChevronsUpDown size={15} />
+                      </span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">عنوان الإعلان / المسمى *</label>
+                    <input
+                      type="text"
+                      required
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="مثال: باريستا شفت مسائي، كاشير..."
+                      className="w-full bg-slate-50/80 border border-slate-200/90 rounded-2xl px-3.5 py-2.5 sm:py-3 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">نظام العمل / الشفت *</label>
+                    <div className="relative">
+                      <select
+                        value={jobType}
+                        onChange={(e) => setJobType(e.target.value)}
+                        className="w-full appearance-none bg-slate-50/80 border border-slate-200/90 rounded-2xl pr-3.5 pl-9 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all cursor-pointer"
+                      >
+                        <option value="shift">نظام ورديات / شفت</option>
+                        <option value="part_time">دوام جزئي (Part-Time)</option>
+                        <option value="temporary">عمل مؤقت / تغطية طارئة</option>
+                        <option value="full_time">دوام كامل</option>
+                      </select>
+                      <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
+                        <ChevronsUpDown size={15} />
+                      </span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">المدينة *</label>
+                    <div className="relative">
+                      <select
+                        required
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                        className="w-full appearance-none bg-slate-50/80 border border-slate-200/90 rounded-2xl pr-3.5 pl-9 py-2.5 sm:py-3 text-xs sm:text-sm font-bold text-[#312E81] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all cursor-pointer"
+                      >
+                        <option value={DEFAULT_CITY}>{DEFAULT_CITY}</option>
+                      </select>
+                      <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
+                        <ChevronsUpDown size={15} />
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-3 py-1 text-xs font-bold text-primary-700 shrink-0">
-                <MapPin size={13} />
-                {DEFAULT_CITY}
-              </span>
-            </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">التخصص المطلوب *</label>
-                  <select
-                    required
-                    value={roleCategory}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setRoleCategory(val);
-                      if (!title.trim() && val && val !== 'عام') {
-                        setTitle(val);
-                      }
-                    }}
-                    className="input-field"
-                  >
-                    <option value="">اختر التخصص...</option>
-                    {HOSPITALITY_ROLES.map((role) => (
-                      <option key={role} value={role}>
-                        {role}
-                      </option>
-                    ))}
-                    <option value="عام">تخصص آخر / عام</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">عنوان الإعلان / المسمى *</label>
-                  <input
-                    type="text"
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="مثال: باريستا شفت مسائي، كاشير..."
-                    className="input-field"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">نظام العمل / الشفت *</label>
-                  <select value={jobType} onChange={(e) => setJobType(e.target.value)} className="input-field">
-                    <option value="shift">نظام ورديات / شفت</option>
-                    <option value="part_time">دوام جزئي (Part-Time)</option>
-                    <option value="temporary">عمل مؤقت / تغطية طارئة</option>
-                    <option value="full_time">دوام كامل</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">المدينة *</label>
-                  <select
-                    required
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    className="input-field"
-                  >
-                    <option value={DEFAULT_CITY}>{DEFAULT_CITY}</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* الحقل الأول: تاريخ الشفت (يوم واحد أو عدة أيام) */}
-              <div className="rounded-2xl bg-amber-50/70 border border-amber-200/80 p-4 space-y-3">
+              {/* القسم 2: تاريخ الشفت (يوم واحد أو عدة أيام) */}
+              <div className="rounded-2xl bg-amber-50/60 border border-amber-200/80 p-4 space-y-3">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <label className="flex items-center gap-1.5 text-xs font-black text-slate-800">
                     <Calendar size={16} className="text-amber-600" />
-                    تاريخ الشفت (اختر اليوم أو الأيام المحددة)
+                    <span>تاريخ الشفت (اختر اليوم أو الأيام المحددة)</span>
                   </label>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => handleQuickAddOffset(0)}
-                      className="rounded-lg bg-white border border-amber-200 px-2.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+                      className="rounded-xl bg-white border border-amber-200 px-2.5 py-1 text-[11px] font-extrabold text-amber-800 hover:bg-amber-100/70 transition-colors"
                     >
                       + اليوم
                     </button>
                     <button
                       type="button"
                       onClick={() => handleQuickAddOffset(1)}
-                      className="rounded-lg bg-white border border-amber-200 px-2.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+                      className="rounded-xl bg-white border border-amber-200 px-2.5 py-1 text-[11px] font-extrabold text-amber-800 hover:bg-amber-100/70 transition-colors"
                     >
                       + غداً
                     </button>
@@ -357,16 +408,16 @@ export default function PostJobPage() {
                     min={todayIso}
                     value={shiftDateInput}
                     onChange={(e) => setShiftDateInput(e.target.value)}
-                    className="input-field !bg-white flex-1"
+                    className="flex-1 bg-white border border-amber-200/90 rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
                   />
                   <button
                     type="button"
                     onClick={() => handleAddShiftDate()}
                     disabled={!shiftDateInput}
-                    className="btn-primary !px-3.5 !py-3 !text-xs shrink-0 disabled:opacity-50"
+                    className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-2xl bg-[#312E81] hover:bg-[#3730A3] text-white text-xs font-bold shadow-2xs transition-all disabled:opacity-45"
                   >
                     <Plus size={15} />
-                    إضافة اليوم
+                    <span>إضافة اليوم</span>
                   </button>
                 </div>
 
@@ -375,14 +426,14 @@ export default function PostJobPage() {
                     {shiftDates.map((d) => (
                       <span
                         key={d}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-amber-300 px-3 py-1.5 text-xs font-bold text-amber-900 shadow-sm"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-amber-300 px-3 py-1.5 text-xs font-bold text-amber-900 shadow-2xs"
                       >
                         <CheckCircle2 size={14} className="text-emerald-600" />
-                        {formatArabicDate(d)}
+                        <span>{formatArabicDate(d)}</span>
                         <button
                           type="button"
                           onClick={() => handleRemoveShiftDate(d)}
-                          className="text-slate-400 hover:text-error-600 mr-1"
+                          className="text-slate-400 hover:text-rose-600 mr-1 transition-colors"
                           title="حذف اليوم"
                         >
                           <X size={14} />
@@ -397,10 +448,10 @@ export default function PostJobPage() {
                 )}
               </div>
 
-              {/* الحقل الثاني: الحي والعنوان داخل صنعاء */}
-              <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-3">
+              {/* القسم 3: الحي والعنوان داخل صنعاء */}
+              <div className="rounded-2xl bg-slate-50/90 border border-slate-200/80 p-4 space-y-3">
                 <div className="flex items-center gap-1.5 text-xs font-black text-slate-800">
-                  <MapPin size={16} className="text-primary-600" />
+                  <MapPin size={16} className="text-[#0D9488]" />
                   <span>موقع المطعم / الكافيه في {DEFAULT_CITY}</span>
                 </div>
 
@@ -409,20 +460,25 @@ export default function PostJobPage() {
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">
                       الحي داخل {DEFAULT_CITY} *
                     </label>
-                    <select
-                      required
-                      value={district}
-                      onChange={(e) => setDistrict(e.target.value)}
-                      className="input-field !bg-white"
-                    >
-                      <option value="">اختر الحي في {DEFAULT_CITY}</option>
-                      {ALL_SANAA_DISTRICTS.map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
-                      ))}
-                      <option value="أخرى">حي آخر (اكتبه يدوياً)</option>
-                    </select>
+                    <div className="relative">
+                      <select
+                        required
+                        value={district}
+                        onChange={(e) => setDistrict(e.target.value)}
+                        className="w-full appearance-none bg-white border border-slate-200/90 rounded-2xl pr-3.5 pl-9 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] cursor-pointer"
+                      >
+                        <option value="">اختر الحي في {DEFAULT_CITY}</option>
+                        {ALL_SANAA_DISTRICTS.map((d) => (
+                          <option key={d} value={d}>
+                            حي {d}
+                          </option>
+                        ))}
+                        <option value="أخرى">حي آخر (اكتبه يدوياً)</option>
+                      </select>
+                      <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
+                        <ChevronsUpDown size={15} />
+                      </span>
+                    </div>
                   </div>
 
                   <div>
@@ -435,7 +491,7 @@ export default function PostJobPage() {
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
                       placeholder="مثال: شارع حدة، جوار جولة المصباحي..."
-                      className="input-field !bg-white"
+                      className="w-full bg-white border border-slate-200/90 rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81]"
                     />
                   </div>
                 </div>
@@ -451,45 +507,72 @@ export default function PostJobPage() {
                       value={customDistrict}
                       onChange={(e) => setCustomDistrict(e.target.value)}
                       placeholder="اكتب اسم الحي..."
-                      className="input-field !bg-white"
+                      className="w-full bg-white border border-slate-200/90 rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81]"
                     />
                   </div>
                 )}
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">أجر الشفت / الراتب المتوقع (ر.ي - اختياري)</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={salaryMin}
-                  onChange={(e) => setSalaryMin(e.target.value)}
-                  placeholder="مثال: 4000 للشفت الواحد أو 85000 شهرياً"
-                  className="input-field"
-                />
-              </div>
+              {/* القسم 4: الأجر والتفاصيل */}
+              <div className="space-y-3.5">
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                      <Banknote size={15} className="text-emerald-600" />
+                      <span>أجر الشفت / الراتب المتوقع (ر.ي - اختياري)</span>
+                    </label>
+                    {parsedPreviewSalary !== null && Number.isFinite(parsedPreviewSalary) && parsedPreviewSalary > 0 && (
+                      <span className="text-xs font-extrabold text-emerald-600">
+                        {formatYER(parsedPreviewSalary)} ر.ي
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    min="0"
+                    value={salaryMin}
+                    onChange={(e) => setSalaryMin(e.target.value)}
+                    placeholder="مثال: 4000 للشفت الواحد أو 85000 شهرياً"
+                    className="w-full bg-slate-50/80 border border-slate-200/90 rounded-2xl px-3.5 py-2.5 sm:py-3 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">تفاصيل الشفت وساعات العمل والمتطلبات *</label>
-                <textarea
-                  required
-                  rows={4}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="اكتب وقت بداية ونهاية الشفت (مثلاً من 4 عصراً إلى 11 ليلاً)، المهام المطلوبة، والخبرة إن وجدت..."
-                  className="input-field resize-none"
-                />
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5">
+                    <FileText size={15} className="text-[#312E81]" />
+                    <span>تفاصيل الشفت وساعات العمل والمتطلبات *</span>
+                  </label>
+                  <textarea
+                    required
+                    rows={4}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="اكتب وقت بداية ونهاية الشفت (مثلاً من 4 عصراً إلى 11 ليلاً)، المهام المطلوبة، والخبرة إن وجدت..."
+                    className="w-full bg-slate-50/80 border border-slate-200/90 rounded-2xl p-3.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all resize-none"
+                  />
+                </div>
               </div>
 
               {error && (
-                <div className="flex items-start gap-2 rounded-xl bg-error-50 px-4 py-3 text-xs font-bold text-error-700">
+                <div className="flex items-start gap-2 rounded-2xl bg-rose-50 border border-rose-200/80 px-4 py-3 text-xs font-bold text-rose-700">
                   <AlertCircle size={16} className="shrink-0 mt-0.5" />
                   <span>{error}</span>
                 </div>
               )}
 
-              <button type="submit" disabled={saving} className="btn-accent w-full !py-3.5 !text-base">
-                {saving ? <Loader2 size={20} className="animate-spin" /> : 'نشر طلب الشفت الآن'}
+              <button
+                type="submit"
+                disabled={saving}
+                className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-l from-[#3730A3] to-[#0D9488] hover:opacity-95 text-white text-sm sm:text-base font-extrabold shadow-sm transition-all active:scale-[0.99] flex items-center justify-center gap-2 disabled:opacity-60"
+              >
+                {saving ? (
+                  <Loader2 size={20} className="animate-spin" />
+                ) : (
+                  <>
+                    <Plus size={18} />
+                    <span>نشر طلب الشفت الآن</span>
+                  </>
+                )}
               </button>
             </form>
           </div>

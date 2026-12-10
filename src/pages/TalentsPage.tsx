@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Users, Search, MapPin, ShieldCheck, MessageSquare,
-  Briefcase, Loader2, Clock, UserCheck, AlertCircle, Plus
+  Briefcase, Loader2, Clock, UserCheck, AlertCircle, Plus,
+  X, ChevronsUpDown
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -50,83 +51,87 @@ const ALL_SANAA_DISTRICTS = Array.from(
   ])
 );
 
+const SHIFT_LABELS: Record<string, string> = Object.fromEntries(
+  SHIFT_OPTIONS.map((s) => [s.value, s.label])
+);
+
 // أيقونات خطية دقيقة (Line Art) مخصصة لكل تخصص مع لمسة لون منصة مِهرة
 function getRoleLogoSvg(roleId: string) {
   switch (roleId) {
     case 'باريستا':
       return (
-        <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none">
+        <svg viewBox="0 0 40 40" className="w-8 h-8" fill="none">
           <path d="M12 15h16l-1.8 18H13.8L12 15z" stroke="#1E293B" strokeWidth="1.8" strokeLinejoin="round" />
-          <path d="M12.6 20.5h14.8l-.6 6.5H13.2l-.6-6.5z" className="fill-primary-600" />
+          <path d="M12.6 20.5h14.8l-.6 6.5H13.2l-.6-6.5z" fill="#312E81" />
           <path d="M10 15h20v-2.5a1.5 1.5 0 0 0-1.5-1.5h-17A1.5 1.5 0 0 0 10 12.5V15z" stroke="#1E293B" strokeWidth="1.8" />
-          <path d="M17 7.5c0-1.3 1.2-1.8 1.2-3M23 7.5c0-1.3 1.2-1.8 1.2-3" stroke="#1E293B" strokeWidth="1.6" strokeLinecap="round" />
+          <path d="M17 7.5c0-1.3 1.2-1.8 1.2-3M23 7.5c0-1.3 1.2-1.8 1.2-3" stroke="#0D9488" strokeWidth="1.6" strokeLinecap="round" />
         </svg>
       );
 
     case 'كاشير':
       return (
-        <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none">
+        <svg viewBox="0 0 40 40" className="w-8 h-8" fill="none">
           <rect x="8" y="18" width="24" height="13" rx="2.5" stroke="#1E293B" strokeWidth="1.8" />
-          <rect x="12" y="8" width="16" height="10" rx="2" className="fill-primary-600" stroke="#1E293B" strokeWidth="1.8" />
+          <rect x="12" y="8" width="16" height="10" rx="2" fill="#312E81" stroke="#1E293B" strokeWidth="1.8" />
           <path d="M15 12h10" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" />
-          <circle cx="14" cy="23" r="1.2" fill="#1E293B" />
-          <circle cx="20" cy="23" r="1.2" fill="#1E293B" />
-          <circle cx="26" cy="23" r="1.2" fill="#1E293B" />
+          <circle cx="14" cy="23" r="1.2" fill="#0D9488" />
+          <circle cx="20" cy="23" r="1.2" fill="#0D9488" />
+          <circle cx="26" cy="23" r="1.2" fill="#0D9488" />
           <path d="M13 27.5h14" stroke="#1E293B" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
       );
 
     case 'طباخ':
       return (
-        <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none">
+        <svg viewBox="0 0 40 40" className="w-8 h-8" fill="none">
           <path
             d="M12 22v8h16v-8c3.3 0 6-2.4 6-5.3S31.3 11.4 28 11.4c-.6 0-1.2.1-1.8.3A6.8 6.8 0 0 0 20 7.5a6.8 6.8 0 0 0-6.2 4.2c-.6-.2-1.2-.3-1.8-.3-3.3 0-6 2.4-6 5.3S8.7 22 12 22z"
             stroke="#1E293B"
             strokeWidth="1.8"
             strokeLinejoin="round"
           />
-          <rect x="12" y="26" width="16" height="5" rx="1.2" className="fill-primary-600" stroke="#1E293B" strokeWidth="1.8" />
-          <path d="M16.5 17.5v3.5M20 16.5v4.5M23.5 17.5v3.5" stroke="#1E293B" strokeWidth="1.6" strokeLinecap="round" />
+          <rect x="12" y="26" width="16" height="5" rx="1.2" fill="#312E81" stroke="#1E293B" strokeWidth="1.8" />
+          <path d="M16.5 17.5v3.5M20 16.5v4.5M23.5 17.5v3.5" stroke="#0D9488" strokeWidth="1.6" strokeLinecap="round" />
         </svg>
       );
 
     case 'نادل':
       return (
-        <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none">
+        <svg viewBox="0 0 40 40" className="w-8 h-8" fill="none">
           <path d="M9 25a11 11 0 0 1 22 0H9z" stroke="#1E293B" strokeWidth="1.8" strokeLinejoin="round" />
-          <circle cx="20" cy="11.5" r="2.2" className="fill-primary-600" stroke="#1E293B" strokeWidth="1.6" />
-          <rect x="6" y="25" width="28" height="4.2" rx="2" className="fill-primary-600" stroke="#1E293B" strokeWidth="1.8" />
+          <circle cx="20" cy="11.5" r="2.2" fill="#0D9488" stroke="#1E293B" strokeWidth="1.6" />
+          <rect x="6" y="25" width="28" height="4.2" rx="2" fill="#312E81" stroke="#1E293B" strokeWidth="1.8" />
           <path d="M13.5 20.5a6.5 6.5 0 0 1 6.5-5" stroke="#1E293B" strokeWidth="1.6" strokeLinecap="round" />
         </svg>
       );
 
     case 'ضيافة':
       return (
-        <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none">
-          <rect x="12" y="16" width="11" height="16" rx="2.5" className="fill-primary-600" stroke="#1E293B" strokeWidth="1.8" />
+        <svg viewBox="0 0 40 40" className="w-8 h-8" fill="none">
+          <rect x="12" y="16" width="11" height="16" rx="2.5" fill="#312E81" stroke="#1E293B" strokeWidth="1.8" />
           <path d="M15.5 16v-4h4v4M12 11h10l3 2" stroke="#1E293B" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M28.5 9.5v3M27 11h3M31.5 14v2M30.5 15h2" stroke="#1E293B" strokeWidth="1.6" strokeLinecap="round" />
+          <path d="M28.5 9.5v3M27 11h3M31.5 14v2M30.5 15h2" stroke="#0D9488" strokeWidth="1.6" strokeLinecap="round" />
         </svg>
       );
 
     case 'إشراف':
       return (
-        <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none">
+        <svg viewBox="0 0 40 40" className="w-8 h-8" fill="none">
           <rect x="8" y="14" width="24" height="17" rx="3" stroke="#1E293B" strokeWidth="1.8" />
           <path d="M15 14v-3a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v3" stroke="#1E293B" strokeWidth="1.8" />
-          <path d="M8 20h24v3.5a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V20z" className="fill-primary-600" stroke="#1E293B" strokeWidth="1.6" />
-          <rect x="18" y="19" width="4" height="4" rx="1" fill="#FFFFFF" stroke="#1E293B" strokeWidth="1.5" />
+          <path d="M8 20h24v3.5a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V20z" fill="#312E81" stroke="#1E293B" strokeWidth="1.6" />
+          <rect x="18" y="19" width="4" height="4" rx="1" fill="#0D9488" stroke="#1E293B" strokeWidth="1.5" />
         </svg>
       );
 
     case 'الكل':
     default:
       return (
-        <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none">
-          <rect x="9" y="9" width="9" height="9" rx="2" className="fill-primary-600" stroke="#1E293B" strokeWidth="1.8" />
+        <svg viewBox="0 0 40 40" className="w-8 h-8" fill="none">
+          <rect x="9" y="9" width="9" height="9" rx="2" fill="#312E81" stroke="#1E293B" strokeWidth="1.8" />
           <rect x="22" y="9" width="9" height="9" rx="2" stroke="#1E293B" strokeWidth="1.8" />
           <rect x="9" y="22" width="9" height="9" rx="2" stroke="#1E293B" strokeWidth="1.8" />
-          <rect x="22" y="22" width="9" height="9" rx="2" stroke="#1E293B" strokeWidth="1.8" />
+          <rect x="22" y="22" width="9" height="9" rx="2" fill="#0D9488" stroke="#1E293B" strokeWidth="1.8" />
         </svg>
       );
   }
@@ -144,6 +149,7 @@ export default function TalentsPage() {
   const [selectedShift, setSelectedShift] = useState('');
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [onlyVerified, setOnlyVerified] = useState(false);
+  const [detailPerson, setDetailPerson] = useState<TalentProfile | null>(null);
 
   // إضافة الخبرة متاحة لحسابات الأفراد فقط (وتُخفى عن حسابات الشركات والمنشآت)
   const isBusiness = (profile?.account_type as string) === 'business';
@@ -201,6 +207,15 @@ export default function TalentsPage() {
     navigate(`/messages?to=${targetId}`);
   };
 
+  const resetFilters = () => {
+    setSearchQuery('');
+    setSelectedRole('الكل');
+    setSelectedDistrict('');
+    setSelectedShift('');
+    setOnlyAvailable(false);
+    setOnlyVerified(false);
+  };
+
   const filteredTalents = useMemo(() => {
     return talents.filter((t) => {
       if (onlyAvailable && t.is_available_now === false) return false;
@@ -231,109 +246,130 @@ export default function TalentsPage() {
     });
   }, [talents, onlyAvailable, onlyVerified, selectedDistrict, selectedShift, selectedRole, searchQuery]);
 
+  const hasActiveFilters = Boolean(
+    searchQuery || selectedRole !== 'الكل' || selectedDistrict || selectedShift || onlyAvailable || onlyVerified
+  );
+
   return (
-    <div className="min-h-screen bg-slate-50 pb-24 md:pb-12">
-      <div className="mx-auto max-w-5xl px-4 py-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-black text-slate-900">الموظفون المتاحون</h1>
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-bold text-primary-700">
-                <MapPin size={12} />
-                {DEFAULT_CITY}
-              </span>
+    <div className="min-h-screen bg-[#F8FAFC] pb-24 md:pb-12">
+      <div className="mx-auto max-w-6xl px-4 pt-5 space-y-5">
+        {/* =================================================================
+            1. بطاقة الترويسة المدمجة (Compact Hero Header)
+           ================================================================= */}
+        <section className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-4">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="space-y-1">
+              <h1 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight leading-snug">
+                الموظفون المتاحون للشفتات
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+                كفاءات وخبرات جاهزة للتغطية الفورية والعمل الجزئي في أحياء {DEFAULT_CITY}
+              </p>
             </div>
-            <p className="text-sm text-slate-500 mt-1">
-              استعرض أصحاب الخبرة الجاهزين للشفتات والعمل الجزئي في أحياء {DEFAULT_CITY} وتواصل معهم مباشرة
-            </p>
+
+            {/* شارة المدينة */}
+            <span className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#EEF2FF] text-[#312E81] border border-indigo-200/70 text-xs font-extrabold">
+              <MapPin size={13} className="text-[#0D9488]" />
+              <span>{selectedDistrict ? `${DEFAULT_CITY} - ${selectedDistrict}` : DEFAULT_CITY}</span>
+            </span>
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
-            <Link
-              to="/jobs"
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-sm font-bold text-slate-700 border border-slate-200/90 shadow-sm hover:bg-slate-50 hover:border-slate-300 transition-all active:scale-[0.98]"
-            >
-              <Briefcase size={16} className="text-primary-600" />
-              <span>الشفتات المتاحة</span>
-            </Link>
-
+          {/* أزرار الإجراءات السريعة */}
+          <div className={`grid gap-2.5 pt-0.5 ${canAddSkill ? 'grid-cols-2' : 'grid-cols-1 sm:max-w-xs'}`}>
             {canAddSkill && (
               <Link
                 to="/add-skill"
-                className="group relative inline-flex items-center justify-center gap-2.5 overflow-hidden rounded-2xl bg-gradient-to-l from-[#414998] via-primary-600 to-[#2d9dcc] px-5 py-2.5 text-sm font-black text-white shadow-lg shadow-primary-600/25 ring-1 ring-white/15 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary-600/35 active:scale-[0.98]"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-gradient-to-l from-[#3730A3] to-[#0D9488] hover:opacity-95 text-white text-xs sm:text-sm font-bold shadow-sm transition-all active:scale-[0.98]"
               >
-                <span
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-r from-white/0 via-white/15 to-white/0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-                  aria-hidden="true"
-                />
-                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/20 backdrop-blur-sm transition-transform duration-300 group-hover:rotate-90">
-                  <Plus size={15} strokeWidth={2.75} />
-                </span>
+                <Plus size={16} strokeWidth={2.5} className="shrink-0" />
                 <span>أضف خبرتك</span>
               </Link>
             )}
-          </div>
-        </div>
 
-        <div className="rounded-2xl bg-white p-4 border border-slate-200/80 shadow-sm mb-6 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="relative sm:col-span-2 lg:col-span-2">
-              <Search size={18} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Link
+              to="/jobs"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-slate-50 hover:bg-[#EEF2FF]/70 text-slate-800 hover:text-[#312E81] border border-slate-200/90 text-xs sm:text-sm font-bold transition-all active:scale-[0.98]"
+            >
+              <Briefcase size={16} className="text-[#3730A3] shrink-0" />
+              <span>الشفتات المتاحة</span>
+            </Link>
+          </div>
+        </section>
+
+        {/* =================================================================
+            2. شريط البحث والفلاتر وشرائح التخصصات
+           ================================================================= */}
+        <section className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {/* حقل البحث الموحد */}
+            <div className="relative sm:col-span-2">
+              <Search size={18} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={`ابحث بالاسم أو الخبرة في ${DEFAULT_CITY}: باريستا، كاشير، طباخ...`}
-                className="input-field !pr-11"
+                className="w-full bg-white border border-slate-200/90 rounded-2xl pr-10 pl-9 py-2.5 sm:py-3 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all"
               />
-            </div>
-
-            <select
-              value={selectedDistrict}
-              onChange={(e) => setSelectedDistrict(e.target.value)}
-              className="input-field"
-            >
-              <option value="">كل أحياء {DEFAULT_CITY}</option>
-              {ALL_SANAA_DISTRICTS.map((dist) => (
-                <option key={dist} value={dist}>
-                  حي {dist}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={selectedShift}
-              onChange={(e) => setSelectedShift(e.target.value)}
-              className="input-field"
-            >
-              <option value="">كل الشفتات</option>
-              {SHIFT_OPTIONS.map((shift) => (
-                <option key={shift.value} value={shift.value}>
-                  {shift.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* شريط التخصصات للجوال فقط بالأيقونات الخطية والنقاط السفلية */}
-          <div className="pt-2 md:hidden">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-sm font-black text-slate-900">التخصصات</span>
-              {selectedRole !== 'الكل' && (
+              {searchQuery && (
                 <button
                   type="button"
-                  onClick={() => setSelectedRole('الكل')}
-                  className="text-xs font-bold text-primary-600"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="مسح البحث"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
                 >
-                  عرض الكل
+                  <X size={16} />
                 </button>
               )}
             </div>
 
+            {/* اختيار الحي */}
+            <div className="relative">
+              <select
+                value={selectedDistrict}
+                onChange={(e) => setSelectedDistrict(e.target.value)}
+                aria-label={`اختر الحي في ${DEFAULT_CITY}`}
+                className="w-full appearance-none bg-white border border-slate-200/90 rounded-2xl pr-3.5 pl-9 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all cursor-pointer"
+              >
+                <option value="">كل أحياء {DEFAULT_CITY}</option>
+                {ALL_SANAA_DISTRICTS.map((dist) => (
+                  <option key={dist} value={dist}>
+                    حي {dist}
+                  </option>
+                ))}
+              </select>
+              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
+                <ChevronsUpDown size={15} />
+              </span>
+            </div>
+
+            {/* اختيار وقت الشفت */}
+            <div className="relative">
+              <select
+                value={selectedShift}
+                onChange={(e) => setSelectedShift(e.target.value)}
+                aria-label="اختر الشفت المتاح"
+                className="w-full appearance-none bg-white border border-slate-200/90 rounded-2xl pr-3.5 pl-9 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all cursor-pointer"
+              >
+                <option value="">كل أوقات الشفت</option>
+                {SHIFT_OPTIONS.map((shift) => (
+                  <option key={shift.value} value={shift.value}>
+                    {shift.label}
+                  </option>
+                ))}
+              </select>
+              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
+                <ChevronsUpDown size={15} />
+              </span>
+            </div>
+          </div>
+
+          {/* شريط التخصصات للجوال بالأيقونات الخطية والنقاط السفلية */}
+          <div className="pt-1 md:hidden">
             <div
               ref={stripScrollRef}
               onScroll={handleStripScroll}
-              className="flex items-start gap-3 overflow-x-auto pb-2 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
+              className="flex items-start gap-3 overflow-x-auto pb-1.5 no-scrollbar"
             >
               {ROLE_FILTERS.map((role) => {
                 const isActive = selectedRole === role.id;
@@ -342,20 +378,20 @@ export default function TalentsPage() {
                     key={role.id}
                     type="button"
                     onClick={() => setSelectedRole(role.id)}
-                    className="flex flex-col items-center shrink-0 w-[76px] focus:outline-none"
+                    className="flex flex-col items-center shrink-0 w-[74px] focus:outline-none"
                   >
                     <div
-                      className={`flex h-[68px] w-[68px] items-center justify-center rounded-2xl bg-white transition-all duration-200 ${
+                      className={`flex h-[64px] w-[64px] items-center justify-center rounded-2xl bg-white transition-all duration-200 ${
                         isActive
-                          ? 'border-2 border-primary-600 shadow-sm'
-                          : 'border border-slate-100 shadow-xs'
+                          ? 'border-2 border-[#312E81] shadow-sm bg-[#EEF2FF]/40'
+                          : 'border border-slate-200/80 shadow-2xs'
                       }`}
                     >
                       {getRoleLogoSvg(role.id)}
                     </div>
                     <span
-                      className={`mt-2 text-center text-xs leading-tight line-clamp-2 ${
-                        isActive ? 'font-black text-primary-700' : 'font-bold text-slate-800'
+                      className={`mt-1.5 text-center text-[11px] leading-tight line-clamp-2 ${
+                        isActive ? 'font-extrabold text-[#312E81]' : 'font-semibold text-slate-700'
                       }`}
                     >
                       {role.label}
@@ -370,62 +406,95 @@ export default function TalentsPage() {
                 <span
                   key={dotIdx}
                   className={`h-1.5 rounded-full transition-all duration-200 ${
-                    activeDot === dotIdx ? 'w-4 bg-primary-600' : 'w-1.5 bg-slate-300'
+                    activeDot === dotIdx ? 'w-4 bg-[#312E81]' : 'w-1.5 bg-slate-300'
                   }`}
                 />
               ))}
             </div>
           </div>
 
-          {/* أزرار التخصصات للكمبيوتر والشاشات الكبيرة */}
-          <div className="hidden md:flex gap-2 overflow-x-auto no-scrollbar pt-1">
-            {ROLE_FILTERS.map((role) => (
+          {/* شرائح التخصصات للشاشات المتوسطة والكبيرة */}
+          <div className="hidden md:flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            {ROLE_FILTERS.map((role) => {
+              const isSelected = selectedRole === role.id;
+              return (
+                <button
+                  key={role.id}
+                  type="button"
+                  onClick={() => setSelectedRole(role.id)}
+                  className={`shrink-0 px-3.5 py-2 rounded-full text-xs transition-all ${
+                    isSelected
+                      ? 'font-bold bg-[#312E81] text-white shadow-xs'
+                      : 'font-semibold bg-white text-slate-700 border border-slate-200/90 hover:border-[#312E81]/40'
+                  }`}
+                >
+                  {role.id === 'الكل' ? 'جميع التخصصات' : role.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* أزرار التبديل السريعة للتوفر الفوري والتوثيق */}
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => setOnlyAvailable((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${
+                onlyAvailable
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                  : 'bg-white text-slate-700 border-slate-200/90 hover:border-emerald-300'
+              }`}
+            >
+              <Clock size={13} />
+              <span>متاحون للشفتات الفورية</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setOnlyVerified((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-all ${
+                onlyVerified
+                  ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
+                  : 'bg-white text-slate-700 border-slate-200/90 hover:border-sky-300'
+              }`}
+            >
+              <ShieldCheck size={13} />
+              <span>موثقون بالبطاقة</span>
+            </button>
+
+            {hasActiveFilters && (
               <button
-                key={role.id}
                 type="button"
-                onClick={() => setSelectedRole(role.id)}
-                className={`shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                  selectedRole === role.id
-                    ? 'bg-primary-600 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 transition-colors"
               >
-                {role.id === 'الكل' ? 'جميع التخصصات' : role.label}
+                <X size={13} />
+                <span>مسح الفلاتر</span>
               </button>
-            ))}
+            )}
           </div>
+        </section>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={onlyAvailable}
-                  onChange={(e) => setOnlyAvailable(e.target.checked)}
-                  className="rounded text-primary-600"
-                />
-                متاحون للشفتات الفورية فقط
-              </label>
-
-              <label className="inline-flex items-center gap-2 text-xs font-bold text-blue-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={onlyVerified}
-                  onChange={(e) => setOnlyVerified(e.target.checked)}
-                  className="rounded text-blue-600"
-                />
-                موثقون بالبطاقة فقط
-              </label>
-            </div>
-
-            <span className="text-xs font-bold text-slate-400">
-              النطاق الجغرافي: {DEFAULT_CITY} فقط
-            </span>
-          </div>
+        {/* شريط العداد والتحديث المباشر */}
+        <div className="flex items-center justify-between pt-0.5">
+          <p className="text-xs font-medium text-slate-500">
+            {loading ? (
+              'جاري تحميل الموظفين المتاحين...'
+            ) : (
+              <>
+                عرض <span className="font-extrabold text-slate-900">{filteredTalents.length}</span> موظف متاح في {DEFAULT_CITY}
+              </>
+            )}
+          </p>
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0D9488]">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+            تحديث مباشر
+          </span>
         </div>
 
+        {/* رسالة الخطأ */}
         {fetchError && (
-          <div className="mb-6 flex items-center justify-between gap-3 rounded-2xl border border-error-200 bg-error-50 p-4 text-xs font-bold text-error-700">
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-error-200 bg-error-50 p-4 text-xs font-bold text-error-700">
             <div className="flex items-center gap-2">
               <AlertCircle size={16} className="shrink-0" />
               <span>{fetchError}</span>
@@ -436,113 +505,319 @@ export default function TalentsPage() {
           </div>
         )}
 
+        {/* =================================================================
+            3. شبكة بطاقات الموظفين المتاحين
+           ================================================================= */}
         {loading ? (
-          <div className="flex justify-center py-16">
-            <Loader2 size={32} className="animate-spin text-primary-600" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div key={i} className="bg-white rounded-3xl border border-slate-200/80 p-5 space-y-4 animate-pulse">
+                <div className="flex items-center gap-3">
+                  <div className="w-13 h-13 rounded-2xl bg-slate-200" />
+                  <div className="space-y-2 flex-1">
+                    <div className="h-4 w-2/3 rounded bg-slate-200" />
+                    <div className="h-3 w-1/3 rounded bg-slate-200" />
+                  </div>
+                </div>
+                <div className="h-16 rounded-2xl bg-slate-100" />
+                <div className="h-9 rounded-xl bg-slate-200" />
+              </div>
+            ))}
           </div>
         ) : filteredTalents.length === 0 ? (
-          <div className="rounded-2xl bg-white p-12 text-center border border-slate-200/80">
-            <Users size={40} className="mx-auto text-slate-300 mb-3" />
-            <p className="text-slate-500 font-bold">لا توجد نتائج مطابقة لبحثك في {DEFAULT_CITY}</p>
+          <div className="bg-white rounded-3xl border border-slate-200/80 p-10 text-center max-w-md mx-auto my-6 space-y-3 shadow-xs">
+            <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 mx-auto flex items-center justify-center">
+              <Users size={28} />
+            </div>
+            <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+              لا توجد نتائج مطابقة في {DEFAULT_CITY} حالياً
+            </h3>
+            <p className="text-xs text-slate-500">
+              جرّب اختيار تخصص آخر أو إزالة بعض الفلاتر لعرض جميع الموظفين المتاحين.
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="px-4 py-2.5 rounded-xl bg-[#312E81] text-white text-xs font-bold shadow-xs"
+              >
+                عرض كل الموظفين
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredTalents.map((person) => {
               const displayName = person.full_name?.trim() || 'موظف في مِهرة';
               const isSelf = profile?.id === person.id;
+              const isAvailable = person.is_available_now !== false;
               const combinedTags = [
                 ...(person.skills || []),
                 ...(person.desired_roles || []).filter((r) => !(person.skills || []).includes(r)),
               ];
 
               return (
-                <div key={person.id} className="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center gap-3 mb-3">
+                <article
+                  key={person.id}
+                  className="bg-white rounded-3xl border border-slate-200/85 p-4 sm:p-5 shadow-xs hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 group flex flex-col justify-between space-y-4"
+                >
+                  {/* الصف العلوي: الصورة الشخصية + الاسم + شارة التوفر */}
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-3 min-w-0">
                       <div className="relative shrink-0">
                         {person.avatar_url ? (
                           <img
                             src={person.avatar_url}
                             alt={displayName}
-                            className="h-14 w-14 rounded-2xl object-cover bg-slate-100"
+                            className="h-13 w-13 rounded-2xl object-cover bg-slate-100 border border-slate-200/70"
                             onError={(e) => {
                               e.currentTarget.style.display = 'none';
                               e.currentTarget.nextElementSibling?.classList.remove('hidden');
                             }}
                           />
                         ) : null}
-                        <div className={`flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-100 text-lg font-black text-primary-700 ${person.avatar_url ? 'hidden' : ''}`}>
+                        <div
+                          className={`flex h-13 w-13 items-center justify-center rounded-2xl bg-gradient-to-br from-[#312E81] to-[#0D9488] text-base font-extrabold text-white shadow-2xs ${
+                            person.avatar_url ? 'hidden' : ''
+                          }`}
+                        >
                           {displayName.charAt(0)}
                         </div>
+                        {isAvailable && (
+                          <span
+                            title="متاح الآن"
+                            className="absolute -bottom-0.5 -left-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 border-2 border-white"
+                          />
+                        )}
                       </div>
 
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1">
-                          <h3 className="font-black text-slate-800 truncate">{displayName}</h3>
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-1.5">
+                          <h3 className="text-sm sm:text-base font-extrabold text-slate-900 group-hover:text-[#312E81] transition-colors truncate">
+                            {displayName}
+                          </h3>
                           {person.is_verified && (
-                            <ShieldCheck size={15} className="text-blue-600 shrink-0" />
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/70 text-[10px] font-bold shrink-0">
+                              <ShieldCheck size={11} className="text-sky-500" />
+                              <span>موثق</span>
+                            </span>
                           )}
                         </div>
-                        <p className="flex items-center gap-1 text-xs text-slate-500 mt-0.5">
-                          <MapPin size={12} className="text-primary-500 shrink-0" />
+
+                        <p className="flex items-center gap-1 text-xs font-semibold text-slate-500">
+                          <MapPin size={13} className="text-[#3730A3] shrink-0" />
                           <span className="truncate">
-                            {DEFAULT_CITY}{person.district ? ` - ${person.district}` : ''}
+                            {DEFAULT_CITY}{person.district ? ` - حي ${person.district}` : ''}
                           </span>
                         </p>
                       </div>
                     </div>
 
+                    {isAvailable && (
+                      <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[10px] font-bold">
+                        <Clock size={11} />
+                        <span>متاح الآن</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {/* بطاقة البيانات الوسطى: الخبرة والمهارات */}
+                  <div className="space-y-2.5 bg-slate-50/80 rounded-2xl p-3 border border-slate-100">
                     {person.bio && (
-                      <p className="text-xs text-slate-600 line-clamp-2 mb-3 leading-relaxed">
+                      <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
                         {person.bio}
                       </p>
                     )}
 
-                    <div className="flex flex-wrap gap-1.5 mb-3">
-                      {person.is_available_now !== false && (
-                        <span className="badge bg-emerald-50 text-emerald-700 text-[11px]">
-                          <Clock size={11} className="ml-1 inline" />
-                          متاح للشفتات
-                        </span>
-                      )}
+                    <div className="flex flex-wrap gap-1.5">
                       {(person.experience_years ?? 0) > 0 && (
-                        <span className="badge bg-slate-100 text-slate-700 text-[11px]">
-                          <Briefcase size={11} className="ml-1 inline" />
-                          خبرة {person.experience_years} سنوات
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-50/90 border border-amber-200/80 text-amber-800 text-[11px] font-bold">
+                          <Briefcase size={11} className="text-amber-600" />
+                          <span>خبرة {person.experience_years} سنوات</span>
                         </span>
                       )}
+
                       {combinedTags.slice(0, 3).map((tag, idx) => (
-                        <span key={idx} className="badge bg-primary-50 text-primary-700 text-[11px]">
+                        <span
+                          key={idx}
+                          className="px-2.5 py-1 rounded-xl bg-[#EEF2FF] text-[#312E81] border border-indigo-200/60 text-[11px] font-bold"
+                        >
                           {tag}
                         </span>
                       ))}
+
+                      {combinedTags.length > 3 && (
+                        <span className="px-2 py-1 text-[11px] font-bold text-slate-400">
+                          +{combinedTags.length - 3}
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  {isSelf ? (
-                    <Link
-                      to="/profile"
-                      className="btn-ghost w-full !bg-slate-100 !text-slate-700 !py-2 !text-xs mt-2 font-bold"
-                    >
-                      <UserCheck size={14} />
-                      ملفك الشخصي
-                    </Link>
-                  ) : (
+                  {/* ذيل البطاقة: أزرار المعاينة والتواصل المباشر */}
+                  <div className="pt-1 flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => handleDirectContact(person.id)}
-                      className="btn-primary w-full !py-2 !text-xs mt-2"
+                      onClick={() => setDetailPerson(person)}
+                      className="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-xs font-bold transition-colors"
                     >
-                      <MessageSquare size={14} />
-                      تواصل مباشر
+                      التفاصيل
                     </button>
-                  )}
-                </div>
+
+                    {isSelf ? (
+                      <Link
+                        to="/profile"
+                        className="flex-1 py-2.5 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-800 text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+                      >
+                        <UserCheck size={14} className="text-[#312E81]" />
+                        <span>ملفك الشخصي</span>
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleDirectContact(person.id)}
+                        className="flex-1 py-2.5 px-3.5 rounded-xl bg-[#312E81] hover:bg-[#3730A3] text-white text-xs font-bold shadow-2xs transition-all flex items-center justify-center gap-1.5"
+                      >
+                        <MessageSquare size={14} />
+                        <span>تواصل مباشر</span>
+                      </button>
+                    )}
+                  </div>
+                </article>
               );
             })}
           </div>
         )}
       </div>
+
+      {/* =================================================================
+          4. نافذة التفاصيل السريعة للموظف (Talent Details Quick-View Modal)
+         ================================================================= */}
+      {detailPerson && (() => {
+        const displayName = detailPerson.full_name?.trim() || 'موظف في مِهرة';
+        const isSelf = profile?.id === detailPerson.id;
+        const combinedTags = [
+          ...(detailPerson.skills || []),
+          ...(detailPerson.desired_roles || []).filter((r) => !(detailPerson.skills || []).includes(r)),
+        ];
+        const availableShifts = Array.isArray(detailPerson.available_shifts)
+          ? detailPerson.available_shifts
+          : [];
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setDetailPerson(null)}
+          >
+            <div
+              className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 max-h-[88vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto sm:hidden" />
+
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#312E81] to-[#0D9488] text-white font-extrabold text-base flex items-center justify-center shrink-0">
+                    {displayName.charAt(0)}
+                  </div>
+                  <div>
+                    <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-1.5">
+                      <span>{displayName}</span>
+                      {detailPerson.is_verified && (
+                        <span className="text-sky-600 text-xs font-bold">• موثق ✓</span>
+                      )}
+                    </h3>
+                    <p className="text-xs font-semibold text-slate-500 mt-0.5">
+                      {DEFAULT_CITY}{detailPerson.district ? ` - حي ${detailPerson.district}` : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setDetailPerson(null)}
+                  className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-100 space-y-2.5 text-xs">
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">الحالة:</span>
+                  <span className={`font-bold ${detailPerson.is_available_now !== false ? 'text-emerald-600' : 'text-slate-600'}`}>
+                    {detailPerson.is_available_now !== false ? 'متاح للشفتات الفورية ✓' : 'غير متاح حالياً'}
+                  </span>
+                </div>
+                {(detailPerson.experience_years ?? 0) > 0 && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">سنوات الخبرة:</span>
+                    <span className="font-bold text-slate-800">{detailPerson.experience_years} سنوات</span>
+                  </div>
+                )}
+                {availableShifts.length > 0 && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500 shrink-0">الأوقات المناسبة:</span>
+                    <span className="font-bold text-[#312E81] text-left">
+                      {availableShifts.map((s) => SHIFT_LABELS[s] || s).join('، ')}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {detailPerson.bio && (
+                <div>
+                  <h4 className="text-xs font-extrabold text-slate-800 mb-1.5">نبذة والخبرات العملية:</h4>
+                  <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line bg-slate-50/60 p-3 rounded-2xl border border-slate-100">
+                    {detailPerson.bio}
+                  </p>
+                </div>
+              )}
+
+              {combinedTags.length > 0 && (
+                <div>
+                  <h4 className="text-xs font-extrabold text-slate-800 mb-1.5">المهارات والأدوار المطلوبة:</h4>
+                  <div className="flex flex-wrap gap-1.5">
+                    {combinedTags.map((tag, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2.5 py-1 rounded-xl bg-[#EEF2FF] text-[#312E81] border border-indigo-200/60 text-[11px] font-bold"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2.5 pt-1">
+                {!isSelf && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetId = detailPerson.id;
+                      setDetailPerson(null);
+                      handleDirectContact(targetId);
+                    }}
+                    className="flex-1 py-3 rounded-2xl bg-[#312E81] hover:bg-[#3730A3] text-white text-xs font-bold shadow-sm transition-colors flex items-center justify-center gap-1.5"
+                  >
+                    <MessageSquare size={15} />
+                    <span>تواصل مباشر الآن</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setDetailPerson(null)}
+                  className={`${isSelf ? 'w-full' : ''} py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-xs font-bold transition-colors`}
+                >
+                  إغلاق
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

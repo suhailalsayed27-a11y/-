@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  Briefcase, Search, MapPin, Building2, Clock, Plus,
-  CheckCircle2, Loader2, AlertCircle, ChevronDown, ChevronUp, Calendar, Users
+  Briefcase, Search, MapPin, Plus, CheckCircle2, Loader2,
+  AlertCircle, Calendar, Users, X, BadgeCheck, ChevronsUpDown
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -25,6 +25,8 @@ interface JobItem {
   business?: {
     business_name?: string | null;
     full_name: string;
+    is_verified?: boolean | null;
+    provider_verified?: boolean | null;
   };
 }
 
@@ -48,9 +50,16 @@ const ALL_SANAA_DISTRICTS = Array.from(
 const JOB_TYPES: Record<string, string> = {
   all: 'الكل',
   shift: 'نظام ورديات / شفت',
-  part_time: 'دوام جزئي (Part-Time)',
   temporary: 'تغطية طارئة / مؤقت',
+  part_time: 'دوام جزئي (Part-Time)',
   full_time: 'دوام كامل',
+};
+
+const JOB_TYPE_BADGES: Record<string, string> = {
+  shift: 'bg-sky-50 text-sky-700 border-sky-200/80',
+  temporary: 'bg-amber-50 text-amber-800 border-amber-200/80',
+  part_time: 'bg-[#EEF2FF] text-[#312E81] border-indigo-200/80',
+  full_time: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
 };
 
 function formatShiftDate(dateStr: string) {
@@ -67,6 +76,21 @@ function formatShiftDate(dateStr: string) {
   return dateStr;
 }
 
+function getPayUnitLabel(jobType: string): string {
+  switch (jobType) {
+    case 'shift':
+      return '/ شفت';
+    case 'temporary':
+      return '/ شفت فوري';
+    case 'part_time':
+      return '/ دوام جزئي';
+    case 'full_time':
+      return '/ راتب شهري';
+    default:
+      return '/ شفت أو عقد';
+  }
+}
+
 export default function JobsPage() {
   const navigate = useNavigate();
   const { profile } = useAuth();
@@ -78,7 +102,7 @@ export default function JobsPage() {
   const [appliedIds, setAppliedIds] = useState<string[]>([]);
   const [applyingId, setApplyingId] = useState<string | null>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
-  const [expandedIds, setExpandedIds] = useState<string[]>([]);
+  const [detailJob, setDetailJob] = useState<JobItem | null>(null);
 
   // النشر في صفحة الوظائف متاح لحسابات الشركات والمنشآت فقط
   const isBusiness = (profile?.account_type as string) === 'business';
@@ -102,17 +126,20 @@ export default function JobsPage() {
     if (businessIds.length > 0) {
       const { data: businessesData } = await supabase
         .from('public_profiles')
-        .select('id, business_name, full_name')
+        .select('*')
         .in('id', businessIds);
 
       const businessMap = new Map(
-        (businessesData || []).map((b: Record<string, any>) => [b.id, b])
+        (businessesData || []).map((b) => {
+          const rec = b as unknown as Record<string, unknown>;
+          return [String(rec.id || ''), rec];
+        })
       );
 
       const enrichedJobs = rawJobs.map((job) => ({
         ...job,
         business: job.business_id
-          ? (businessMap.get(job.business_id) as JobItem['business'])
+          ? (businessMap.get(job.business_id) as unknown as JobItem['business'])
           : undefined,
       }));
 
@@ -178,10 +205,10 @@ export default function JobsPage() {
     }
   };
 
-  const toggleExpand = (jobId: string) => {
-    setExpandedIds((prev) =>
-      prev.includes(jobId) ? prev.filter((id) => id !== jobId) : [...prev, jobId]
-    );
+  const resetFilters = () => {
+    setSearch('');
+    setDistrict('');
+    setJobType('all');
   };
 
   const filtered = useMemo(() => {
@@ -202,51 +229,54 @@ export default function JobsPage() {
   }, [jobs, district, jobType, search]);
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-24 md:pb-12">
-      <div className="mx-auto max-w-5xl px-4 py-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-black text-slate-900">سوق الشفتات والعمل الجزئي</h1>
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2.5 py-0.5 text-xs font-bold text-primary-700">
-                <MapPin size={12} />
-                {DEFAULT_CITY}
-              </span>
+    <div className="min-h-screen bg-[#F8FAFC] pb-24 md:pb-12">
+      <div className="mx-auto max-w-6xl px-4 pt-5 space-y-5">
+        {/* =================================================================
+            1. بطاقة الترويسة المدمجة (Compact Hero Header)
+           ================================================================= */}
+        <section className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-4">
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="space-y-1">
+              <h1 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight leading-snug">
+                سوق الشفتات والعمل الجزئي
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+                فرص عمل مرنة وتغطية شفتات فورية للمطاعم والكافيهات في {DEFAULT_CITY}
+              </p>
             </div>
-            <p className="text-sm text-slate-500 mt-1">
-              شفتات وفرص عمل مرنة لدى المطاعم والكافيهات في أحياء {DEFAULT_CITY}
-            </p>
+
+            {/* شارة المدينة */}
+            <span className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#EEF2FF] text-[#312E81] border border-indigo-200/70 text-xs font-extrabold">
+              <MapPin size={13} className="text-[#0D9488]" />
+              <span>{district ? `${DEFAULT_CITY} - ${district}` : DEFAULT_CITY}</span>
+            </span>
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
-            <Link
-              to="/talents"
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-sm font-bold text-slate-700 border border-slate-200/90 shadow-sm hover:bg-slate-50 hover:border-slate-300 transition-all active:scale-[0.98]"
-            >
-              <Users size={16} className="text-primary-600" />
-              <span>الموظفون المتاحون</span>
-            </Link>
-
+          {/* أزرار الإجراءات السريعة */}
+          <div className={`grid gap-2.5 pt-0.5 ${canPostJob ? 'grid-cols-2' : 'grid-cols-1 sm:max-w-xs'}`}>
             {canPostJob && (
               <Link
                 to="/post-job"
-                className="group relative inline-flex items-center justify-center gap-2.5 overflow-hidden rounded-2xl bg-gradient-to-l from-[#414998] via-primary-600 to-[#2d9dcc] px-5 py-2.5 text-sm font-black text-white shadow-lg shadow-primary-600/25 ring-1 ring-white/15 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-primary-600/35 active:scale-[0.98]"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-gradient-to-l from-[#3730A3] to-[#0D9488] hover:opacity-95 text-white text-xs sm:text-sm font-bold shadow-sm transition-all active:scale-[0.98]"
               >
-                <span
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-r from-white/0 via-white/15 to-white/0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-                  aria-hidden="true"
-                />
-                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white/20 backdrop-blur-sm transition-transform duration-300 group-hover:rotate-90">
-                  <Plus size={15} strokeWidth={2.75} />
-                </span>
+                <Plus size={16} strokeWidth={2.5} className="shrink-0" />
                 <span>طلب شفت جديد</span>
               </Link>
             )}
-          </div>
-        </div>
 
+            <Link
+              to="/talents"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-slate-50 hover:bg-[#EEF2FF]/70 text-slate-800 hover:text-[#312E81] border border-slate-200/90 text-xs sm:text-sm font-bold transition-all active:scale-[0.98]"
+            >
+              <Users size={16} className="text-[#3730A3] shrink-0" />
+              <span>الموظفون المتاحون</span>
+            </Link>
+          </div>
+        </section>
+
+        {/* رسالة تنبيه التقديم */}
         {applyError && (
-          <div className="mb-4 flex items-center justify-between gap-2 rounded-2xl border border-error-200 bg-error-50 px-4 py-3 text-xs font-bold text-error-700">
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-error-200 bg-error-50 px-4 py-3 text-xs font-bold text-error-700">
             <div className="flex items-center gap-2">
               <AlertCircle size={16} className="shrink-0" />
               <span>{applyError}</span>
@@ -257,178 +287,406 @@ export default function JobsPage() {
           </div>
         )}
 
-        <div className="rounded-2xl bg-white p-4 border border-slate-200/80 shadow-sm mb-6 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="relative sm:col-span-2">
-              <Search size={18} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+        {/* =================================================================
+            2. شريط البحث واختيار الحي وشرائح نوع الدوام
+           ================================================================= */}
+        <section className="space-y-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            {/* حقل البحث الموحد */}
+            <div className="relative flex-1">
+              <Search size={18} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={`ابحث عن شفت، حي، أو مطعم/كافيه في ${DEFAULT_CITY}: باريستا، حدة، كاشير، طباخ...`}
-                className="input-field !pr-11"
+                placeholder={`ابحث عن باريستا، كاشير، مطعم، أو حي في ${DEFAULT_CITY}...`}
+                className="w-full bg-white border border-slate-200/90 rounded-2xl pr-10 pl-9 py-2.5 sm:py-3 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all"
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="مسح البحث"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  <X size={16} />
+                </button>
+              )}
             </div>
-            <select value={district} onChange={(e) => setDistrict(e.target.value)} className="input-field">
-              <option value="">كل أحياء {DEFAULT_CITY}</option>
-              {ALL_SANAA_DISTRICTS.map((d) => (
-                <option key={d} value={d}>حي {d}</option>
-              ))}
-            </select>
+
+            {/* القائمة المنسدلة للأحياء */}
+            <div className="relative sm:w-52 shrink-0">
+              <select
+                value={district}
+                onChange={(e) => setDistrict(e.target.value)}
+                aria-label={`اختر الحي في ${DEFAULT_CITY}`}
+                className="w-full appearance-none bg-white border border-slate-200/90 rounded-2xl pr-3.5 pl-9 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all cursor-pointer"
+              >
+                <option value="">كل أحياء {DEFAULT_CITY}</option>
+                {ALL_SANAA_DISTRICTS.map((d) => (
+                  <option key={d} value={d}>
+                    حي {d}
+                  </option>
+                ))}
+              </select>
+              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
+                <ChevronsUpDown size={15} />
+              </span>
+            </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            {Object.entries(JOB_TYPES).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setJobType(key)}
-                className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                  jobType === key
-                    ? 'bg-primary-600 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+          {/* شرائح تصفية نوع الدوام الأفقية */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            {Object.entries(JOB_TYPES).map(([key, label]) => {
+              const isSelected = jobType === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setJobType(key)}
+                  className={`shrink-0 px-3.5 py-2 rounded-full text-xs transition-all ${
+                    isSelected
+                      ? 'font-bold bg-[#312E81] text-white shadow-xs'
+                      : 'font-semibold bg-white text-slate-700 border border-slate-200/90 hover:border-[#312E81]/40'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
+        </section>
+
+        {/* شريط العداد والتحديث المباشر */}
+        <div className="flex items-center justify-between pt-0.5">
+          <p className="text-xs font-medium text-slate-500">
+            {loading ? (
+              'جاري تحميل الشفتات...'
+            ) : (
+              <>
+                عرض <span className="font-extrabold text-slate-900">{filtered.length}</span> فرص شفت وعمل متاحة
+              </>
+            )}
+          </p>
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0D9488]">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
+            تحديث مباشر
+          </span>
         </div>
 
+        {/* =================================================================
+            3. قائمة بطاقات الشفتات الحديثة
+           ================================================================= */}
         {loading ? (
-          <div className="flex justify-center py-16">
-            <Loader2 size={32} className="animate-spin text-primary-600" />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="bg-white rounded-3xl border border-slate-200/80 p-5 space-y-4 animate-pulse">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-slate-200" />
+                  <div className="space-y-2 flex-1">
+                    <div className="h-4 w-2/3 rounded bg-slate-200" />
+                    <div className="h-3 w-1/3 rounded bg-slate-200" />
+                  </div>
+                </div>
+                <div className="h-16 rounded-2xl bg-slate-100" />
+                <div className="h-9 rounded-xl bg-slate-200" />
+              </div>
+            ))}
           </div>
         ) : filtered.length === 0 ? (
-          <div className="rounded-2xl bg-white p-12 text-center border border-slate-200/80">
-            <Briefcase size={40} className="mx-auto text-slate-300 mb-3" />
-            <p className="font-bold text-slate-600">لا توجد شفتات مطابقة في {DEFAULT_CITY} حالياً</p>
+          <div className="bg-white rounded-3xl border border-slate-200/80 p-10 text-center max-w-md mx-auto my-6 space-y-3 shadow-xs">
+            <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 mx-auto flex items-center justify-center">
+              <Briefcase size={28} />
+            </div>
+            <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+              لا توجد شفتات مطابقة في {DEFAULT_CITY} حالياً
+            </h3>
+            <p className="text-xs text-slate-500">
+              جرّب اختيار حي آخر أو عرض جميع أنواع الدوام المتاحة.
+            </p>
+            {(search || district || jobType !== 'all') && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="px-4 py-2.5 rounded-xl bg-[#312E81] text-white text-xs font-bold shadow-xs"
+              >
+                عرض كل الشفتات
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filtered.map((job) => {
               const applied = appliedIds.includes(job.id);
-              const isExpanded = expandedIds.includes(job.id);
-              const hasLongDescription = (job.description || '').length > 110;
+              const isApplying = applyingId === job.id;
+              const venueName = job.business?.business_name || job.business?.full_name || 'مطعم / كافيه';
+              const venueInitial = venueName.trim().charAt(0) || 'م';
+              const isVerified = Boolean(job.business?.is_verified || job.business?.provider_verified);
               const shiftDates = Array.isArray(job.shift_dates) ? job.shift_dates.filter(Boolean) : [];
+              const badgeClass = JOB_TYPE_BADGES[job.job_type] || 'bg-slate-100 text-slate-700 border-slate-200';
 
               return (
-                <div key={job.id} className="rounded-2xl bg-white p-5 border border-slate-200/80 shadow-sm flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-start justify-between gap-2 mb-3">
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 text-primary-600 shrink-0">
-                          <Building2 size={22} />
-                        </div>
-                        <div>
-                          <h3 className="font-black text-slate-900">{job.title}</h3>
-                          <p className="text-xs font-bold text-slate-500">
-                            {job.business?.business_name || job.business?.full_name || 'مطعم / كافيه'}
-                          </p>
+                <article
+                  key={job.id}
+                  className="bg-white rounded-3xl border border-slate-200/85 p-4 sm:p-5 shadow-xs hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 group flex flex-col justify-between space-y-4"
+                >
+                  {/* الصف العلوي: أيقونة المنشأة + المسمى + شارة نوع الدوام */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#EEF2FF] to-teal-50 border border-indigo-200/60 text-[#312E81] font-extrabold text-base flex items-center justify-center shrink-0">
+                        {venueInitial}
+                      </div>
+
+                      <div className="space-y-1">
+                        <h3 className="text-sm sm:text-base font-extrabold text-slate-900 group-hover:text-[#312E81] transition-colors leading-snug">
+                          {job.title}
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-semibold text-slate-600">{venueName}</span>
+                          {isVerified && (
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200/70 text-[10px] font-bold">
+                              <BadgeCheck size={12} className="text-sky-500" />
+                              <span>موثّق</span>
+                            </span>
+                          )}
                         </div>
                       </div>
-                      <span className="rounded-lg bg-accent-50 px-2.5 py-1 text-xs font-bold text-accent-700 shrink-0">
-                        {JOB_TYPES[job.job_type] || job.job_type}
+                    </div>
+
+                    <span className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border ${badgeClass}`}>
+                      {JOB_TYPES[job.job_type] || job.job_type}
+                    </span>
+                  </div>
+
+                  {/* بطاقة البيانات الوسطى: الموقع + أيام الشفت */}
+                  <div className="space-y-2.5 bg-slate-50/80 rounded-2xl p-3 border border-slate-100">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                      <MapPin size={15} className="text-[#3730A3] shrink-0" />
+                      <span>
+                        {job.city || DEFAULT_CITY}
+                        {job.district ? ` - حي ${job.district}` : ''}
+                        {job.address ? ` (${job.address})` : ''}
                       </span>
                     </div>
 
-                    <p className={`text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line ${isExpanded ? 'mb-2' : 'line-clamp-2 mb-2'}`}>
-                      {job.description}
-                    </p>
-
-                    {hasLongDescription && (
-                      <button
-                        type="button"
-                        onClick={() => toggleExpand(job.id)}
-                        className="mb-3 inline-flex items-center gap-1 text-xs font-bold text-primary-600 hover:underline"
-                      >
-                        {isExpanded ? (
-                          <>
-                            إخفاء التفاصيل <ChevronUp size={14} />
-                          </>
-                        ) : (
-                          <>
-                            قراءة كامل التفاصيل <ChevronDown size={14} />
-                          </>
-                        )}
-                      </button>
-                    )}
-
-                    {(job.district || job.address) && (
-                      <div className="mb-2.5 flex items-start gap-1.5 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                        <MapPin size={14} className="text-primary-600 shrink-0 mt-0.5" />
-                        <span>
-                          <span className="font-bold text-slate-800">{job.city || DEFAULT_CITY}</span>
-                          {job.district ? ` - حي ${job.district}` : ''}
-                          {job.address ? ` (${job.address})` : ''}
-                        </span>
-                      </div>
-                    )}
-
-                    {shiftDates.length > 0 && (
-                      <div className="mb-3 flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500">
-                          <Calendar size={13} className="text-amber-600" />
-                          أيام الشفت:
-                        </span>
-                        {shiftDates.map((d) => (
+                    {shiftDates.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {shiftDates.slice(0, 3).map((d) => (
                           <span
                             key={d}
-                            className="rounded-lg bg-amber-50 border border-amber-200/70 px-2 py-0.5 text-[11px] font-bold text-amber-800"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-50/90 border border-amber-200/80 text-amber-800 text-[11px] font-bold"
                           >
-                            {formatShiftDate(d)}
+                            <Calendar size={12} className="text-amber-600 shrink-0" />
+                            <span>{formatShiftDate(d)}</span>
                           </span>
                         ))}
+                        {shiftDates.length > 3 && (
+                          <span className="text-[11px] font-bold text-slate-500 px-1">
+                            +{shiftDates.length - 3} أيام أخرى
+                          </span>
+                        )}
                       </div>
+                    ) : (
+                      job.description && (
+                        <p className="text-xs text-slate-500 line-clamp-1">{job.description}</p>
+                      )
                     )}
                   </div>
 
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 text-xs text-slate-500">
-                      <span className="flex items-center gap-1 font-medium">
-                        <MapPin size={14} className="text-primary-500" />
-                        {job.city || DEFAULT_CITY}{job.district ? ` - ${job.district}` : ''}
-                      </span>
-                      {job.salary_min && (
-                        <span className="font-black text-emerald-700">
-                          {formatYER(job.salary_min)} ر.ي
+                  {/* ذيل البطاقة: المقابل المالي + أزرار التفاصيل والتقديم السريع */}
+                  <div className="pt-1 flex items-center justify-between gap-2">
+                    <div>
+                      {job.salary_min ? (
+                        <>
+                          <span className="text-base sm:text-lg font-extrabold text-emerald-600 tracking-tight">
+                            {formatYER(job.salary_min)} ر.ي
+                            {job.salary_max && job.salary_max > job.salary_min
+                              ? ` - ${formatYER(job.salary_max)}`
+                              : ''}
+                          </span>
+                          <span className="block text-[10px] font-semibold text-slate-400">
+                            {getPayUnitLabel(job.job_type)}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-xs sm:text-sm font-extrabold text-[#312E81]">
+                          حسب الاتفاق
                         </span>
                       )}
                     </div>
 
-                    {!isBusiness && (
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        disabled={applied || applyingId === job.id}
-                        onClick={() => handleApply(job.id)}
-                        className={`rounded-xl px-4 py-2 text-xs font-bold transition-all flex items-center gap-1.5 ${
-                          applied
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'btn-primary !py-2 !px-4 !text-xs'
-                        }`}
+                        onClick={() => setDetailJob(job)}
+                        className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-xs font-bold transition-colors"
                       >
-                        {applied ? (
-                          <>
-                            <CheckCircle2 size={15} />
-                            تم التقديم
-                          </>
-                        ) : applyingId === job.id ? (
-                          <Loader2 size={15} className="animate-spin" />
-                        ) : (
-                          <>
-                            <Clock size={14} />
-                            تقديم سريع
-                          </>
-                        )}
+                        التفاصيل
                       </button>
-                    )}
+
+                      {!isBusiness && (
+                        <button
+                          type="button"
+                          disabled={applied || isApplying}
+                          onClick={() => handleApply(job.id)}
+                          className={`px-3.5 py-2 rounded-xl text-xs font-bold shadow-2xs transition-all inline-flex items-center gap-1.5 ${
+                            applied
+                              ? 'bg-emerald-600 text-white cursor-default'
+                              : 'bg-[#312E81] hover:bg-[#3730A3] text-white'
+                          }`}
+                        >
+                          {applied ? (
+                            <>
+                              <CheckCircle2 size={14} />
+                              <span>تم التقديم ✓</span>
+                            </>
+                          ) : isApplying ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <span>تقديم سريع</span>
+                          )}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
         )}
       </div>
+
+      {/* =================================================================
+          4. نافذة التفاصيل السريعة للشفت (Shift Details Quick-View Modal)
+         ================================================================= */}
+      {detailJob && (() => {
+        const venueName = detailJob.business?.business_name || detailJob.business?.full_name || 'مطعم / كافيه';
+        const venueInitial = venueName.trim().charAt(0) || 'م';
+        const isVerified = Boolean(detailJob.business?.is_verified || detailJob.business?.provider_verified);
+        const applied = appliedIds.includes(detailJob.id);
+        const isApplying = applyingId === detailJob.id;
+        const shiftDates = Array.isArray(detailJob.shift_dates) ? detailJob.shift_dates.filter(Boolean) : [];
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setDetailJob(null)}
+          >
+            <div
+              className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 animate-slide-up max-h-[88vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto sm:hidden" />
+
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-[#EEF2FF] text-[#312E81] font-extrabold text-base flex items-center justify-center border border-indigo-200/70 shrink-0">
+                    {venueInitial}
+                  </div>
+                  <div>
+                    <h3 className="text-base font-extrabold text-slate-900">{detailJob.title}</h3>
+                    <p className="text-xs font-semibold text-slate-600 mt-0.5 flex items-center gap-1">
+                      <span>{venueName}</span>
+                      {isVerified && (
+                        <span className="text-sky-600 font-bold">• موثّق ✓</span>
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setDetailJob(null)}
+                  className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="bg-slate-50 rounded-2xl p-3.5 border border-slate-100 space-y-2.5 text-xs">
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">نوع الدوام:</span>
+                  <span className="font-bold text-[#312E81]">
+                    {JOB_TYPES[detailJob.job_type] || detailJob.job_type}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">الموقع:</span>
+                  <span className="font-bold text-slate-800 text-left">
+                    {detailJob.city || DEFAULT_CITY}
+                    {detailJob.district ? ` - حي ${detailJob.district}` : ''}
+                    {detailJob.address ? ` (${detailJob.address})` : ''}
+                  </span>
+                </div>
+                {shiftDates.length > 0 && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500 shrink-0">أيام الشفت:</span>
+                    <span className="font-bold text-amber-700 text-left">
+                      {shiftDates.map(formatShiftDate).join('، ')}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">المقابل المالي:</span>
+                  <span className="font-extrabold text-emerald-600">
+                    {detailJob.salary_min
+                      ? `${formatYER(detailJob.salary_min)} ر.ي ${getPayUnitLabel(detailJob.job_type)}`
+                      : 'حسب الاتفاق'}
+                  </span>
+                </div>
+              </div>
+
+              {detailJob.description && (
+                <div>
+                  <h4 className="text-xs font-extrabold text-slate-800 mb-1.5">
+                    متطلبات الشفت والمهام:
+                  </h4>
+                  <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line bg-slate-50/60 p-3 rounded-2xl border border-slate-100">
+                    {detailJob.description}
+                  </p>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2.5 pt-1">
+                {!isBusiness && (
+                  <button
+                    type="button"
+                    disabled={applied || isApplying}
+                    onClick={async () => {
+                      await handleApply(detailJob.id);
+                      setDetailJob(null);
+                    }}
+                    className={`flex-1 py-3 rounded-2xl text-xs font-bold shadow-sm transition-colors flex items-center justify-center gap-1.5 ${
+                      applied
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-[#312E81] hover:bg-[#3730A3] text-white'
+                    }`}
+                  >
+                    {applied ? (
+                      <>
+                        <CheckCircle2 size={15} />
+                        <span>تم التقديم ✓</span>
+                      </>
+                    ) : isApplying ? (
+                      <Loader2 size={15} className="animate-spin" />
+                    ) : (
+                      <span>تقديم سريع الآن</span>
+                    )}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setDetailJob(null)}
+                  className={`${isBusiness ? 'w-full' : ''} py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200/70 text-slate-700 text-xs font-bold transition-colors`}
+                >
+                  إغلاق
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   Camera, X, CheckCircle, Loader2, Clock, MapPin,
-  Building2, Users, Briefcase, ArrowRight, UserCheck
+  Building2, Users, Briefcase, ArrowRight, UserCheck,
+  ChevronsUpDown, Sparkles, Banknote, Award, AlertCircle
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -13,6 +14,7 @@ import {
   SANAA_DISTRICTS,
   SHIFT_OPTIONS,
 } from '@/types';
+import { formatYER } from '@/lib/commission';
 
 interface WorkImage {
   previewUrl: string;
@@ -324,8 +326,8 @@ export default function AddSkillPage() {
 
   if (authLoading) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <Loader2 size={32} className="animate-spin text-primary-600" />
+      <div className="min-h-[60vh] flex items-center justify-center bg-[#F8FAFC]">
+        <Loader2 size={32} className="animate-spin text-[#312E81]" />
       </div>
     );
   }
@@ -335,35 +337,43 @@ export default function AddSkillPage() {
   // منع حسابات الشركات والمنشآت من نشر خدمات الأفراد
   if (isBusiness) {
     return (
-      <div className="min-h-screen bg-slate-50 pb-24 md:pb-12">
-        <div className="mx-auto max-w-2xl px-4 py-6">
+      <div className="min-h-screen bg-[#F8FAFC] pb-24 md:pb-12">
+        <div className="mx-auto max-w-2xl px-4 pt-5 space-y-4">
           <button
             type="button"
             onClick={() => navigate(-1)}
-            className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-600 hover:text-primary-600 mb-4"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white border border-slate-200/85 text-xs font-extrabold text-slate-700 hover:text-[#312E81] hover:border-indigo-200 shadow-2xs transition-all"
           >
-            <ArrowRight size={16} />
-            رجوع
+            <ArrowRight size={15} />
+            <span>رجوع</span>
           </button>
 
-          <div className="rounded-3xl bg-white p-8 border border-slate-200/80 shadow-sm text-center">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-primary-50 text-primary-600 mb-4">
-              <Building2 size={32} />
+          <div className="rounded-3xl bg-white p-7 sm:p-10 border border-slate-200/85 shadow-xs text-center space-y-4">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#EEF2FF] to-teal-50 border border-indigo-200/60 text-[#312E81]">
+              <Building2 size={30} />
             </div>
-            <h1 className="text-xl font-black text-slate-900 mb-2">
-              هذه الصفحة مخصصة للأفراد لعرض خدماتهم
-            </h1>
-            <p className="text-sm text-slate-600 max-w-md mx-auto leading-relaxed mb-6">
-              بصفتك صاحب منشأة، يمكنك استعراض الموظفين المتاحين مباشرة أو نشر طلب شفت جديد.
-            </p>
-            <div className="flex flex-wrap justify-center gap-3">
-              <Link to="/talents" className="btn-primary">
+            <div className="space-y-1.5">
+              <h1 className="text-lg sm:text-xl font-black text-slate-900">
+                هذه الصفحة مخصصة للأفراد لعرض خدماتهم
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto leading-relaxed">
+                بصفتك صاحب منشأة، يمكنك استعراض الموظفين المتاحين مباشرة أو نشر طلب شفت جديد.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row justify-center gap-2.5 pt-2">
+              <Link
+                to="/talents"
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-[#312E81] hover:bg-[#3730A3] text-white text-xs sm:text-sm font-bold shadow-xs transition-all"
+              >
                 <Users size={16} />
-                الموظفون المتاحون
+                <span>الموظفون المتاحون</span>
               </Link>
-              <Link to="/post-job" className="btn-accent">
+              <Link
+                to="/post-job"
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-l from-[#3730A3] to-[#0D9488] hover:opacity-95 text-white text-xs sm:text-sm font-bold shadow-xs transition-all"
+              >
                 <Briefcase size={16} />
-                نشر شفت جديد
+                <span>نشر شفت جديد</span>
               </Link>
             </div>
           </div>
@@ -374,23 +384,27 @@ export default function AddSkillPage() {
 
   if (success) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center px-4">
-        <div className="card p-8 text-center max-w-md w-full">
+      <div className="min-h-[70vh] bg-[#F8FAFC] flex items-center justify-center px-4">
+        <div className="bg-white rounded-3xl border border-slate-200/85 p-8 sm:p-10 text-center max-w-md w-full shadow-xs space-y-3">
           {isPublishedNow ? (
             <>
-              <div className="flex h-20 w-20 mx-auto items-center justify-center rounded-full bg-success-100 mb-4">
-                <CheckCircle size={44} className="text-success-600" />
+              <div className="flex h-16 w-16 mx-auto items-center justify-center rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600">
+                <CheckCircle size={36} />
               </div>
-              <h2 className="text-xl font-black text-slate-800 mb-2">تم نشر خدمتك بنجاح!</h2>
-              <p className="text-slate-500">خدمتك الآن ظاهرة في سوق الخدمات للعملاء وأصحاب المنشآت في {DEFAULT_CITY}.</p>
+              <h2 className="text-lg sm:text-xl font-black text-slate-900">تم نشر خدمتك بنجاح!</h2>
+              <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+                خدمتك الآن ظاهرة في سوق الخدمات للعملاء وأصحاب المنشآت في {DEFAULT_CITY}.
+              </p>
             </>
           ) : (
             <>
-              <div className="flex h-20 w-20 mx-auto items-center justify-center rounded-full bg-orange-100 mb-4">
-                <Clock size={44} className="text-orange-600" />
+              <div className="flex h-16 w-16 mx-auto items-center justify-center rounded-2xl bg-amber-50 border border-amber-200 text-amber-600">
+                <Clock size={36} />
               </div>
-              <h2 className="text-xl font-black text-slate-800 mb-2">تم إرسال خدمتك للمراجعة!</h2>
-              <p className="text-slate-500">سيتم مراجعة خدمتك من قِبل إدارة مِهرة والموافقة عليها قبل نشرها في سوق الخدمات بـ {DEFAULT_CITY}.</p>
+              <h2 className="text-lg sm:text-xl font-black text-slate-900">تم إرسال خدمتك للمراجعة!</h2>
+              <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+                سيتم مراجعة خدمتك من قِبل إدارة مِهرة والموافقة عليها قبل نشرها في سوق الخدمات بـ {DEFAULT_CITY}.
+              </p>
             </>
           )}
         </div>
@@ -398,67 +412,88 @@ export default function AddSkillPage() {
     );
   }
 
-  return (
-    <div className="pb-20 md:pb-8">
-      <div className="mx-auto max-w-2xl px-4 py-6">
-        <button
-          type="button"
-          onClick={() => navigate(-1)}
-          className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-600 hover:text-primary-600 mb-4"
-        >
-          <ArrowRight size={16} />
-          رجوع
-        </button>
+  const parsedPreviewPrice = price.trim() ? Number(price) : null;
 
-        <div className="flex items-center justify-between gap-2 mb-1">
-          <h1 className="text-2xl font-black text-slate-800">انشر خدمتك</h1>
-          <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-3 py-1 text-xs font-bold text-primary-700">
-            <MapPin size={13} />
-            {DEFAULT_CITY}
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] pb-24 md:pb-12">
+      <div className="mx-auto max-w-2xl px-4 pt-5 space-y-4">
+        {/* شريط الرجوع العلوي */}
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white border border-slate-200/85 text-xs font-extrabold text-slate-700 hover:text-[#312E81] hover:border-indigo-200 shadow-2xs transition-all"
+          >
+            <ArrowRight size={15} />
+            <span>رجوع</span>
+          </button>
+
+          <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#EEF2FF] text-[#312E81] border border-indigo-200/70 text-xs font-extrabold">
+            <MapPin size={13} className="text-[#0D9488]" />
+            <span>{DEFAULT_CITY}</span>
           </span>
         </div>
-        <p className="text-slate-500 mb-4">
-          اعرض خدمة أو مهارة مستقلة بسعر محدد وصور أعمالك ليتمكن العملاء من طلبها في {DEFAULT_CITY}
-        </p>
 
-        {/* شريط توجيهي لمن يرغب بإضافة خبرته للعمل بالشفتات بدلاً من نشر خدمة */}
-        <div className="mb-6 flex items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/70 px-4 py-3 text-xs">
-          <div className="flex items-center gap-2 text-emerald-900">
-            <UserCheck size={16} className="text-emerald-600 shrink-0" />
-            <span>تبحث عن عمل بنظام الشفتات فقط؟ أضف تخصصك ليظهر ملفك في «الموظفون المتاحون».</span>
+        {/* بطاقة الترويسة المدمجة */}
+        <section className="bg-white rounded-3xl border border-slate-200/85 p-5 sm:p-6 shadow-xs flex items-center gap-3.5">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#312E81] to-[#0D9488] text-white flex items-center justify-center shrink-0 shadow-xs">
+            <Sparkles size={22} />
+          </div>
+          <div className="min-w-0 space-y-0.5">
+            <h1 className="text-lg sm:text-xl font-black text-slate-900">انشر خدمتك أو خبرتك</h1>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              اعرض خدمة أو مهارة مستقلة بسعر محدد وصور أعمالك ليتمكن العملاء من طلبها في {DEFAULT_CITY}
+            </p>
+          </div>
+        </section>
+
+        {/* شريط توجيهي لمن يرغب بإضافة خبرته للعمل بالشفتات */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-3xl border border-teal-200/80 bg-teal-50/70 p-4 text-xs">
+          <div className="flex items-center gap-2.5 text-teal-950">
+            <div className="w-8 h-8 rounded-xl bg-teal-100/80 text-[#0D9488] flex items-center justify-center shrink-0">
+              <UserCheck size={16} />
+            </div>
+            <span className="font-semibold leading-relaxed">
+              تبحث عن عمل بنظام الشفتات فقط؟ أضف تخصصك ليظهر ملفك في «الموظفون المتاحون».
+            </span>
           </div>
           <Link
             to="/profile?focus=experience"
-            className="shrink-0 rounded-xl bg-emerald-600 px-3 py-1.5 font-bold text-white hover:bg-emerald-700 transition-colors"
+            className="shrink-0 inline-flex items-center justify-center rounded-2xl bg-[#0D9488] hover:bg-teal-700 px-3.5 py-2 text-xs font-extrabold text-white transition-colors"
           >
             أضف خبرتك
           </Link>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Category & Service name */}
-          <div className="card p-5 space-y-4">
-            {/* Category */}
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {/* القسم 1: القسم واسم الخدمة */}
+          <section className="bg-white rounded-3xl border border-slate-200/85 p-5 sm:p-6 shadow-xs space-y-4">
+            <div className="flex items-center gap-2">
+              <span className="h-4 w-1 rounded-full bg-[#312E81]" />
+              <h2 className="text-xs sm:text-sm font-black text-slate-900">القسم والتخصص</h2>
+            </div>
+
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-2">القسم / التصنيف *</label>
-              <div className="grid grid-cols-2 gap-2">
+              <label className="block text-xs font-bold text-slate-700 mb-2">اختر القسم / التصنيف *</label>
+              <div className="grid grid-cols-2 gap-2.5">
                 {categories.map((cat) => {
                   const color = getCategoryColor(cat.name);
+                  const isSelected = categoryId === cat.id;
                   return (
                     <button
                       key={cat.id}
                       type="button"
                       onClick={() => { setCategoryId(cat.id); setServiceName(''); }}
-                      className={`flex items-center gap-2 rounded-xl border-2 p-3 text-sm font-bold transition-all ${
-                        categoryId === cat.id
-                          ? 'border-primary-500 bg-primary-50 text-primary-700'
-                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                      className={`flex items-center gap-2.5 rounded-2xl border p-3 text-right transition-all ${
+                        isSelected
+                          ? 'border-[#312E81] bg-[#EEF2FF]/70 text-[#312E81] shadow-2xs'
+                          : 'border-slate-200/85 bg-slate-50/50 text-slate-700 hover:bg-white hover:border-slate-300'
                       }`}
                     >
-                      <span className={`flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br ${color.gradient} text-white text-xs`}>
+                      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${color.gradient} text-white text-sm shadow-2xs`}>
                         {getCategoryEmoji(cat.name)}
                       </span>
-                      <span className="text-xs leading-tight text-right">{cat.name}</span>
+                      <span className="text-xs font-extrabold leading-tight line-clamp-2">{cat.name}</span>
                     </button>
                   );
                 })}
@@ -466,19 +501,24 @@ export default function AddSkillPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-2">اسم الخدمة *</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">اسم الخدمة *</label>
               {availableServices.length > 0 ? (
-                <select
-                  value={serviceName}
-                  onChange={(e) => setServiceName(e.target.value)}
-                  required
-                  className="input-field"
-                >
-                  <option value="">اختر الخدمة (مثال: باريستا، صيانة معدات، تصميم منيو...)</option>
-                  {availableServices.map((s) => (
-                    <option key={s.id} value={s.name}>{s.name}</option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <select
+                    value={serviceName}
+                    onChange={(e) => setServiceName(e.target.value)}
+                    required
+                    className="w-full appearance-none bg-slate-50/80 border border-slate-200/90 rounded-2xl pr-3.5 pl-9 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all cursor-pointer"
+                  >
+                    <option value="">اختر الخدمة (مثال: باريستا، صيانة معدات، تصميم منيو...)</option>
+                    {availableServices.map((s) => (
+                      <option key={s.id} value={s.name}>{s.name}</option>
+                    ))}
+                  </select>
+                  <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
+                    <ChevronsUpDown size={15} />
+                  </span>
+                </div>
               ) : (
                 <input
                   type="text"
@@ -486,108 +526,163 @@ export default function AddSkillPage() {
                   onChange={(e) => setServiceName(e.target.value)}
                   required
                   placeholder={categoryId ? 'مثال: صيانة ماكينات قهوة، تصميم منيو، باريستا فعاليات...' : 'اختر القسم أولاً'}
-                  className="input-field"
+                  className="w-full bg-slate-50/80 border border-slate-200/90 rounded-2xl px-3.5 py-2.5 sm:py-3 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all disabled:opacity-60"
                   disabled={!categoryId}
                 />
               )}
             </div>
 
-            {/* City & District */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* المدينة والحي */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">المدينة *</label>
-                <select value={city} onChange={(e) => setCity(e.target.value)} required className="input-field">
-                  <option value={DEFAULT_CITY}>{DEFAULT_CITY}</option>
-                </select>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">المدينة *</label>
+                <div className="relative">
+                  <select
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    required
+                    className="w-full appearance-none bg-slate-50/80 border border-slate-200/90 rounded-2xl pr-3.5 pl-9 py-2.5 sm:py-3 text-xs sm:text-sm font-bold text-[#312E81] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] cursor-pointer"
+                  >
+                    <option value={DEFAULT_CITY}>{DEFAULT_CITY}</option>
+                  </select>
+                  <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
+                    <ChevronsUpDown size={15} />
+                  </span>
+                </div>
               </div>
+
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">الحي في {DEFAULT_CITY}</label>
-                <select value={district} onChange={(e) => setDistrict(e.target.value)} className="input-field">
-                  <option value="">اختر الحي (اختياري)</option>
-                  {ALL_SANAA_DISTRICTS.map((d) => (
-                    <option key={d} value={d}>حي {d}</option>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">الحي في {DEFAULT_CITY}</label>
+                <div className="relative">
+                  <select
+                    value={district}
+                    onChange={(e) => setDistrict(e.target.value)}
+                    className="w-full appearance-none bg-slate-50/80 border border-slate-200/90 rounded-2xl pr-3.5 pl-9 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] cursor-pointer"
+                  >
+                    <option value="">اختر الحي (اختياري)</option>
+                    {ALL_SANAA_DISTRICTS.map((d) => (
+                      <option key={d} value={d}>حي {d}</option>
+                    ))}
+                  </select>
+                  <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
+                    <ChevronsUpDown size={15} />
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* أوقات التوفر */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">أوقات تقديم الخدمة</label>
+              <div className="relative">
+                <select
+                  value={preferredShift}
+                  onChange={(e) => setPreferredShift(e.target.value)}
+                  className="w-full appearance-none bg-slate-50/80 border border-slate-200/90 rounded-2xl pr-3.5 pl-9 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] cursor-pointer"
+                >
+                  <option value="">جميع الأوقات / مرن</option>
+                  {SHIFT_OPTIONS.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label} ({s.timeHint})
+                    </option>
                   ))}
                 </select>
+                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-slate-400">
+                  <ChevronsUpDown size={15} />
+                </span>
               </div>
             </div>
+          </section>
 
-            {/* Preferred Shift */}
-            <div>
-              <label className="block text-sm font-bold text-slate-700 mb-2">أوقات تقديم الخدمة</label>
-              <select value={preferredShift} onChange={(e) => setPreferredShift(e.target.value)} className="input-field">
-                <option value="">جميع الأوقات / مرن</option>
-                {SHIFT_OPTIONS.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label} ({s.timeHint})
-                  </option>
-                ))}
-              </select>
+          {/* القسم 2: التفاصيل والسعر والخبرة */}
+          <section className="bg-white rounded-3xl border border-slate-200/85 p-5 sm:p-6 shadow-xs space-y-4">
+            <div className="flex items-center gap-2">
+              <span className="h-4 w-1 rounded-full bg-[#0D9488]" />
+              <h2 className="text-xs sm:text-sm font-black text-slate-900">التفاصيل والأجر</h2>
             </div>
-          </div>
 
-          {/* Details */}
-          <div className="card p-5 space-y-4">
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-2">تفاصيل الخدمة وخبرتك فيها</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">تفاصيل الخدمة وخبرتك فيها</label>
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder={`اشرح تفاصيل الخدمة التي تقدمها في ${DEFAULT_CITY}، وما الذي يميز عملك...`}
                 rows={4}
-                className="input-field resize-none"
+                className="w-full bg-slate-50/80 border border-slate-200/90 rounded-2xl p-3.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all resize-none"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">سعر الخدمة (ر.ي) *</label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="flex items-center gap-1 text-xs font-bold text-slate-700">
+                    <Banknote size={14} className="text-emerald-600" />
+                    <span>سعر الخدمة (ر.ي) *</span>
+                  </label>
+                  {parsedPreviewPrice !== null && Number.isFinite(parsedPreviewPrice) && parsedPreviewPrice > 0 && (
+                    <span className="text-[11px] font-extrabold text-emerald-600">
+                      {formatYER(parsedPreviewPrice)} ر.ي
+                    </span>
+                  )}
+                </div>
                 <input
                   type="number"
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
                   required
                   placeholder="مثال: 3500"
-                  className="input-field"
+                  className="w-full bg-slate-50/80 border border-slate-200/90 rounded-2xl px-3.5 py-2.5 sm:py-3 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all"
                   min="1"
                 />
               </div>
+
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">سنوات الخبرة</label>
+                <label className="flex items-center gap-1 text-xs font-bold text-slate-700 mb-1.5">
+                  <Award size={14} className="text-[#312E81]" />
+                  <span>سنوات الخبرة</span>
+                </label>
                 <input
                   type="text"
                   value={experience}
                   onChange={(e) => setExperience(e.target.value)}
                   placeholder="مثال: 3 سنوات"
-                  className="input-field"
+                  className="w-full bg-slate-50/80 border border-slate-200/90 rounded-2xl px-3.5 py-2.5 sm:py-3 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all"
                 />
               </div>
             </div>
-          </div>
+          </section>
 
-          {/* Images */}
-          <div className="card p-5">
-            <label className="block text-sm font-bold text-slate-700 mb-3">صور من أعمالك أو شهاداتك (اختياري)</label>
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+          {/* القسم 3: معرض الصور */}
+          <section className="bg-white rounded-3xl border border-slate-200/85 p-5 sm:p-6 shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="h-4 w-1 rounded-full bg-amber-500" />
+                <h2 className="text-xs sm:text-sm font-black text-slate-900">صور من أعمالك أو شهاداتك (اختياري)</h2>
+              </div>
+              <span className="text-[11px] font-bold text-slate-400">{workImages.length}/5</span>
+            </div>
+
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5">
               {workImages.map((img, i) => (
-                <div key={i} className="relative aspect-square rounded-xl overflow-hidden group">
+                <div key={i} className="relative aspect-square rounded-2xl border border-slate-200/80 overflow-hidden group">
                   <img src={img.previewUrl} alt="عمل" className="h-full w-full object-cover" />
                   <button
                     type="button"
                     onClick={() => handleRemoveImage(i)}
-                    className="absolute top-1 left-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                    className="absolute top-1.5 left-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-slate-950/70 text-white opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                   >
-                    <X size={14} />
+                    <X size={13} />
                   </button>
                 </div>
               ))}
               {workImages.length < 5 && (
-                <label className="aspect-square flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 cursor-pointer hover:border-primary-400 hover:bg-primary-50/30 transition-colors">
+                <label className="aspect-square flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/60 cursor-pointer hover:border-[#312E81] hover:bg-[#EEF2FF]/40 transition-colors">
                   {compressing ? (
-                    <Loader2 size={22} className="animate-spin text-primary-500 mb-1" />
+                    <Loader2 size={22} className="animate-spin text-[#312E81] mb-1" />
                   ) : (
-                    <Camera size={24} className="text-slate-400 mb-1" />
+                    <Camera size={22} className="text-slate-400 mb-1" />
                   )}
-                  <span className="text-xs text-slate-400">{compressing ? 'جاري الضغط...' : 'إضافة'}</span>
+                  <span className="text-[11px] font-bold text-slate-500">{compressing ? 'جاري الضغط...' : 'إضافة صورة'}</span>
                   <input
                     type="file"
                     accept="image/*"
@@ -599,21 +694,33 @@ export default function AddSkillPage() {
                 </label>
               )}
             </div>
-            <p className="text-xs text-slate-400 mt-2">مثل: صور تحضير القهوة واللاتيه آرت، الأطباق، أو نماذج أعمالك (حتى 5 صور)</p>
-          </div>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              مثل: صور تحضير القهوة واللاتيه آرت، الأطباق، أو نماذج أعمالك (حتى 5 صور)
+            </p>
+          </section>
 
           {error && (
-            <div className="rounded-xl bg-error-50 px-4 py-3 text-sm text-error-700">{error}</div>
+            <div className="flex items-start gap-2 rounded-2xl bg-rose-50 border border-rose-200/80 px-4 py-3 text-xs font-bold text-rose-700">
+              <AlertCircle size={16} className="shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
           )}
 
-          <button type="submit" disabled={submitting || compressing} className="btn-primary w-full !h-14 text-lg">
+          <button
+            type="submit"
+            disabled={submitting || compressing}
+            className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-l from-[#3730A3] to-[#0D9488] hover:opacity-95 text-white text-sm sm:text-base font-extrabold shadow-sm transition-all active:scale-[0.99] flex items-center justify-center gap-2 disabled:opacity-60"
+          >
             {submitting ? (
-              <span className="flex items-center gap-2">
+              <>
                 <Loader2 size={20} className="animate-spin" />
-                جاري الإرسال...
-              </span>
+                <span>جاري الإرسال...</span>
+              </>
             ) : (
-              'إرسال الخدمة للمراجعة والنشر'
+              <>
+                <Sparkles size={18} />
+                <span>إرسال الخدمة للمراجعة والنشر</span>
+              </>
             )}
           </button>
         </form>
