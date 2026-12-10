@@ -3,7 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import {
   Briefcase, Loader2, ArrowRight, AlertCircle, Building2,
   Calendar, MapPin, Plus, X, CheckCircle2, ChevronsUpDown,
-  Banknote, FileText, Sparkles
+  Banknote, FileText, Sparkles, Clock, Shield
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -26,6 +26,12 @@ const ALL_SANAA_DISTRICTS = Array.from(
     'باب اليمن',
   ])
 );
+
+const SHIFT_TIME_PRESETS = [
+  'صباحي (8:00 ص - 4:00 م)',
+  'مسائي (4:00 م - 12:00 ص)',
+  'ليلي (10:00 م - 6:00 ص)',
+];
 
 function formatArabicDate(dateStr: string) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
@@ -50,9 +56,10 @@ export default function PostJobPage() {
   const [title, setTitle] = useState('');
   const [jobType, setJobType] = useState('shift');
 
-  // حقل تاريخ الشفت (يوم واحد أو عدة أيام)
+  // حقل تاريخ ووقت الشفت
   const [shiftDateInput, setShiftDateInput] = useState('');
   const [shiftDates, setShiftDates] = useState<string[]>([]);
+  const [shiftTime, setShiftTime] = useState('');
 
   // حقل المدينة (صنعاء حصراً) والحي والعنوان
   const [city, setCity] = useState(DEFAULT_CITY);
@@ -84,7 +91,6 @@ export default function PostJobPage() {
     }
   }, [profile?.district, district]);
 
-  // النشر متاح لحسابات الشركات والمنشآت فقط
   const isBusiness = (profile?.account_type as string) === 'business';
   const canPostJob = isBusiness;
   const todayIso = new Date().toISOString().split('T')[0];
@@ -119,32 +125,43 @@ export default function PostJobPage() {
 
     const trimmedRoleCategory = roleCategory.trim();
     const trimmedTitle = title.trim();
+    const trimmedShiftTime = shiftTime.trim();
     const trimmedDescription = description.trim();
     const trimmedAddress = address.trim();
     const finalDistrict =
       district === 'أخرى' ? customDistrict.trim() : district.trim();
 
-    const parsedSalary = salaryMin.trim() ? Number(salaryMin) : null;
+    const parsedSalary = salaryMin.trim() ? Number(salaryMin) : NaN;
 
-    // إذا اختار المستخدم تاريخاً من التقويم ونسي الضغط على زر "إضافة اليوم" نضيفه تلقائياً
     const finalShiftDates =
       shiftDateInput && !shiftDates.includes(shiftDateInput)
         ? [...shiftDates, shiftDateInput].sort()
         : shiftDates;
 
-    if (!trimmedRoleCategory || !trimmedTitle || !finalDistrict || !trimmedAddress || !trimmedDescription) {
-      setError(`يرجى تعبئة جميع الحقول المطلوبة (بما في ذلك التخصص، الحي، والعنوان التفصيلي في ${DEFAULT_CITY}).`);
+    if (
+      !trimmedRoleCategory ||
+      !trimmedTitle ||
+      !trimmedShiftTime ||
+      !finalDistrict ||
+      !trimmedAddress ||
+      !trimmedDescription
+    ) {
+      setError(`يرجى تعبئة جميع الحقول المطلوبة (بما في ذلك التخصص، وقت الشفت، الحي، والعنوان التفصيلي في ${DEFAULT_CITY}).`);
       return;
     }
 
-    if (parsedSalary !== null && (!Number.isFinite(parsedSalary) || parsedSalary < 0)) {
-      setError('يرجى إدخال قيمة أجر أو راتب صحيحة.');
+    if (finalShiftDates.length === 0) {
+      setError('يرجى تحديد تاريخ الشفت (يوم واحد على الأقل).');
+      return;
+    }
+
+    if (!Number.isFinite(parsedSalary) || parsedSalary <= 0) {
+      setError('يرجى إدخال أجر شفت صحيح بالريال اليمني.');
       return;
     }
 
     setSaving(true);
 
-    // التحقق من الصلاحيات وحالة الحساب مباشرة من قاعدة البيانات
     const userId = session?.user?.id || profile?.id;
     const { data: userProfile, error: profileError } = await supabase
       .from('profiles')
@@ -184,6 +201,7 @@ export default function PostJobPage() {
       title: trimmedTitle,
       job_type: jobType,
       shift_dates: finalShiftDates,
+      shift_time: trimmedShiftTime,
       city: DEFAULT_CITY,
       district: finalDistrict,
       address: trimmedAddress,
@@ -212,7 +230,9 @@ export default function PostJobPage() {
 
   const publisherName =
     (profile as unknown as { business_name?: string | null })?.business_name || profile?.full_name;
-  const parsedPreviewSalary = salaryMin.trim() ? Number(salaryMin) : null;
+  const parsedPreviewSalary = salaryMin.trim() ? Number(salaryMin) : 0;
+  const previewFee = parsedPreviewSalary > 0 ? Math.round(parsedPreviewSalary * 0.05) : 0;
+  const previewTotalEscrow = parsedPreviewSalary + previewFee;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] pb-24 md:pb-12">
@@ -377,12 +397,12 @@ export default function PostJobPage() {
                 </div>
               </div>
 
-              {/* القسم 2: تاريخ الشفت (يوم واحد أو عدة أيام) */}
-              <div className="rounded-2xl bg-amber-50/60 border border-amber-200/80 p-4 space-y-3">
+              {/* القسم 2: تاريخ ووقت الشفت */}
+              <div className="rounded-2xl bg-amber-50/60 border border-amber-200/80 p-4 space-y-3.5">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <label className="flex items-center gap-1.5 text-xs font-black text-slate-800">
                     <Calendar size={16} className="text-amber-600" />
-                    <span>تاريخ الشفت (اختر اليوم أو الأيام المحددة)</span>
+                    <span>تاريخ الشفت (اختر اليوم أو الأيام المحددة) *</span>
                   </label>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -422,7 +442,7 @@ export default function PostJobPage() {
                 </div>
 
                 {shiftDates.length > 0 ? (
-                  <div className="flex flex-wrap gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2 pt-0.5">
                     {shiftDates.map((d) => (
                       <span
                         key={d}
@@ -446,6 +466,38 @@ export default function PostJobPage() {
                     حدد التاريخ واضغط «إضافة اليوم» — يمكنك تحديد يوم واحد أو عدة أيام لنفس الشفت.
                   </p>
                 )}
+
+                {/* وقت الشفت */}
+                <div className="pt-2 border-t border-amber-200/60 space-y-2">
+                  <label className="flex items-center gap-1.5 text-xs font-black text-slate-800">
+                    <Clock size={15} className="text-amber-600" />
+                    <span>وقت وساعات الشفت *</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={shiftTime}
+                    onChange={(e) => setShiftTime(e.target.value)}
+                    placeholder="مثال: من 4:00 عصراً إلى 11:30 ليلاً (7 ساعات ونصف)"
+                    className="w-full bg-white border border-amber-200/90 rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {SHIFT_TIME_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setShiftTime(preset)}
+                        className={`rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                          shiftTime === preset
+                            ? 'bg-amber-600 border-amber-600 text-white'
+                            : 'bg-white border-amber-200/80 text-slate-700 hover:bg-amber-100/60'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               {/* القسم 3: الحي والعنوان داخل صنعاء */}
@@ -519,9 +571,9 @@ export default function PostJobPage() {
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
                       <Banknote size={15} className="text-emerald-600" />
-                      <span>أجر الشفت / الراتب المتوقع (ر.ي - اختياري)</span>
+                      <span>أجر الشفت المتفق عليه (ر.ي) *</span>
                     </label>
-                    {parsedPreviewSalary !== null && Number.isFinite(parsedPreviewSalary) && parsedPreviewSalary > 0 && (
+                    {parsedPreviewSalary > 0 && (
                       <span className="text-xs font-extrabold text-emerald-600">
                         {formatYER(parsedPreviewSalary)} ر.ي
                       </span>
@@ -529,25 +581,38 @@ export default function PostJobPage() {
                   </div>
                   <input
                     type="number"
-                    min="0"
+                    required
+                    min="500"
                     value={salaryMin}
                     onChange={(e) => setSalaryMin(e.target.value)}
-                    placeholder="مثال: 4000 للشفت الواحد أو 85000 شهرياً"
+                    placeholder="مثال: 5000 للشفت الواحد"
                     className="w-full bg-slate-50/80 border border-slate-200/90 rounded-2xl px-3.5 py-2.5 sm:py-3 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all"
                   />
+
+                  {parsedPreviewSalary > 0 && (
+                    <div className="mt-2 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="flex items-center gap-1.5 font-bold text-emerald-900">
+                        <Shield size={14} className="text-emerald-600 shrink-0" />
+                        <span>إجمالي الحجز عند قبول الكادر (شامل ٥٪ رسوم ضمان مِهرة):</span>
+                      </span>
+                      <span className="font-black text-emerald-800 shrink-0">
+                        {formatYER(previewTotalEscrow)} ر.ي
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div>
                   <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-1.5">
                     <FileText size={15} className="text-[#312E81]" />
-                    <span>تفاصيل الشفت وساعات العمل والمتطلبات *</span>
+                    <span>تفاصيل الشفت والمهام والمتطلبات *</span>
                   </label>
                   <textarea
                     required
                     rows={4}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder="اكتب وقت بداية ونهاية الشفت (مثلاً من 4 عصراً إلى 11 ليلاً)، المهام المطلوبة، والخبرة إن وجدت..."
+                    placeholder="اكتب المهام المطلوبة أثناء الشفت، الزي المطلوب، والخبرة إن وجدت..."
                     className="w-full bg-slate-50/80 border border-slate-200/90 rounded-2xl p-3.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all resize-none"
                   />
                 </div>

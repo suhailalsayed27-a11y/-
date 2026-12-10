@@ -5,7 +5,8 @@ import {
   ArrowRight, MessageSquare, Shield, Check, User,
   Calendar, AlertCircle, XCircle, ImagePlus, X, FileText,
   CreditCard, Wallet, Copy, Printer, BadgeCheck, MapPin,
-  Download, Wrench, FileCheck2, Headphones, ArrowLeft, Briefcase, Search, Eye
+  Download, Wrench, FileCheck2, Headphones, ArrowLeft, Briefcase,
+  Search, Eye, Phone, MessageCircle
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -58,7 +59,7 @@ function parseDeliveryNote(rawNote?: string | null): { cleanNote: string; imageP
 
 export default function OrderDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { profile } = useAuth();
+  const { profile, session } = useAuth();
   const navigate = useNavigate();
 
   const [order, setOrder] = useState<Order | null>(null);
@@ -66,6 +67,9 @@ export default function OrderDetailPage() {
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [insufficientBalance, setInsufficientBalance] = useState(false);
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+
   const [signedEvidenceUrl, setSignedEvidenceUrl] = useState<string | null>(null);
   const [signedDeliveryUrls, setSignedDeliveryUrls] = useState<string[]>([]);
   const [previewLightboxUrl, setPreviewLightboxUrl] = useState<string | null>(null);
@@ -138,8 +142,33 @@ export default function OrderDetailPage() {
     }
   }, [id]);
 
+  const fetchWalletBalance = useCallback(async () => {
+    if (!profile?.id) return;
+    const { data } = await supabase
+      .from('wallet_accounts')
+      .select('available_balance')
+      .eq('profile_id', profile.id)
+      .maybeSingle();
+
+    if (data) {
+      setWalletBalance(Number(data.available_balance || 0));
+    } else {
+      const candidateIds = Array.from(
+        new Set([session?.user?.id, profile.id].filter((v): v is string => Boolean(v)))
+      );
+      const { data: legacyWallet } = await supabase
+        .from('wallets')
+        .select('balance')
+        .in('user_id', candidateIds)
+        .limit(1)
+        .maybeSingle();
+      setWalletBalance(legacyWallet ? Number(legacyWallet.balance || 0) : 0);
+    }
+  }, [profile?.id, session?.user?.id]);
+
   useEffect(() => {
     fetchOrderData();
+    fetchWalletBalance();
     if (!id) return;
 
     const channel = supabase
@@ -151,7 +180,7 @@ export default function OrderDetailPage() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [id, fetchOrderData]);
+  }, [id, fetchOrderData, fetchWalletBalance]);
 
   const activeDispute = order
     ? Array.isArray(order.dispute)
@@ -228,8 +257,8 @@ export default function OrderDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[60vh] flex-col items-center justify-center">
-        <Loader2 className="h-10 w-10 animate-spin text-[#0F292E] mb-2" />
+      <div className="flex min-h-[60vh] flex-col items-center justify-center bg-[#F8FAFC]">
+        <Loader2 className="h-10 w-10 animate-spin text-[#312E81] mb-2" />
         <p className="text-slate-500 font-bold">جاري تحميل تفاصيل الطلب...</p>
       </div>
     );
@@ -262,6 +291,7 @@ export default function OrderDetailPage() {
   const isCompleted = ['completed', 'protection_period', 'confirmation_expired', 'completed_by_customer', 'resolved'].includes(order.status);
   const isCancelledOrRefunded = order.status === 'cancelled' || order.status === 'refunded';
   const isDisputed = order.status === 'disputed';
+  const isEscrowSecured = !isPendingPayment && !isCancelledOrRefunded;
   const hasSubmittedPayment = Boolean(orderAny.payment_reference);
 
   const getNormalizedStatus = (status: string) => {
@@ -328,8 +358,8 @@ export default function OrderDetailPage() {
     if (isPaidAndReady) {
       return {
         label: 'تم استلام الطلب',
-        badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
-        dotClass: 'bg-sky-500',
+        badgeClass: 'bg-[#EEF2FF] text-[#312E81] border-indigo-200',
+        dotClass: 'bg-[#312E81]',
         headline: 'تم استلام الطلب وحجز المبلغ بالمحفظة بنجاح',
         stepTitle: 'الخطوة 1 من 4',
         stepSub: 'بانتظار بدء مقدم الخدمة',
@@ -348,8 +378,8 @@ export default function OrderDetailPage() {
     if (isAwaitingConfirmation) {
       return {
         label: 'تم التسليم',
-        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        dotClass: 'bg-emerald-500',
+        badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
+        dotClass: 'bg-[#0D9488]',
         headline: 'تم تسليم العمل وبانتظار تأكيد الاستلام وتحويل المبلغ',
         stepTitle: 'الخطوة 3 من 4',
         stepSub: 'جاهز للمراجعة والتأكيد',
@@ -357,12 +387,55 @@ export default function OrderDetailPage() {
     }
     return {
       label: 'مكتمل',
-      badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-      dotClass: 'bg-emerald-500',
+      badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
+      dotClass: 'bg-[#0D9488]',
       headline: 'تم إنجاز الطلب وتأكيد الاستلام بنجاح',
       stepTitle: 'مكتمل بنجاح ✓',
       stepSub: 'تم تحويل المبلغ لمقدم الخدمة',
     };
+  };
+
+  const formattedOrderCode = `#MHR-${order.id.slice(0, 8).toUpperCase()}`;
+  const paymentRefCode = orderAny.payment_reference || `WAL-${order.id.slice(0, 6).toUpperCase()}`;
+
+  const listingRecord = order.listing as unknown as {
+    service_name?: string | null;
+    description?: string | null;
+    city?: string | null;
+    category?: string | null;
+    listing_type?: string | null;
+  } | undefined;
+
+  // إرسال إشعار فوري (داخل التطبيق + Push) للطرف الآخر عند تغير حالة الطلب
+  const sendOrderStatusNotification = async (
+    recipientId: string | undefined,
+    title: string,
+    body: string
+  ) => {
+    if (!recipientId || recipientId === profile.id) return;
+    const link = `/orders/${order.id}`;
+
+    try {
+      await supabase.from('notifications').insert({
+        user_id: recipientId,
+        type: 'order_update',
+        title,
+        body,
+        link,
+        is_read: false,
+      });
+
+      await supabase.functions.invoke('send-push', {
+        body: {
+          user_id: recipientId,
+          title,
+          body,
+          link,
+        },
+      });
+    } catch {
+      // عدم تعطيل سير العملية إذا تعذر الإرسال الخارجي
+    }
   };
 
   // --- دوال التنفيذ (RPC) ---
@@ -370,13 +443,35 @@ export default function OrderDetailPage() {
   const handlePayFromWallet = async () => {
     setActionLoading(true);
     setActionError(null);
+    setInsufficientBalance(false);
+
+    if (walletBalance !== null && walletBalance < Number(order.customer_total || 0)) {
+      setActionLoading(false);
+      setInsufficientBalance(true);
+      setActionError(
+        `رصيد محفظتك المتاح (${formatYER(walletBalance)} ر.ي) غير كافٍ لسداد إجمالي الطلب (${formatYER(Number(order.customer_total || 0))} ر.ي).`
+      );
+      return;
+    }
+
     const { error } = await supabase.rpc('pay_order_from_wallet', { p_order_id: order.id });
     setActionLoading(false);
     if (error) {
+      if (error.message.includes('رصيد') || error.message.toLowerCase().includes('balance')) {
+        setInsufficientBalance(true);
+      }
       setActionError(error.message);
       return;
     }
+
+    void sendOrderStatusNotification(
+      order.provider_id,
+      `طلب مدفوع وجاهز للبدء (${formattedOrderCode})`,
+      `تم سداد وحجز مبلغ طلب "${listingRecord?.service_name || 'الخدمة'}" في المحفظة. يمكنك قبول الطلب وبدء التنفيذ الآن.`
+    );
+
     fetchOrderData();
+    fetchWalletBalance();
   };
 
   const handleStartOrder = async () => {
@@ -388,6 +483,13 @@ export default function OrderDetailPage() {
       setActionError(error.message);
       return;
     }
+
+    void sendOrderStatusNotification(
+      order.client_id,
+      `تم قبول طلبك وبدء التنفيذ (${formattedOrderCode})`,
+      `بدأ مقدم الخدمة العمل على طلب "${listingRecord?.service_name || 'الخدمة'}" الآن.`
+    );
+
     fetchOrderData();
   };
 
@@ -483,6 +585,12 @@ export default function OrderDetailPage() {
 
       if (error) throw error;
 
+      void sendOrderStatusNotification(
+        order.client_id,
+        `تم تسليم العمل — بانتظار تأكيدك (${formattedOrderCode})`,
+        `أنهى مقدم الخدمة العمل على "${listingRecord?.service_name || 'الخدمة'}". يرجى المراجعة وتأكيد الاستلام.`
+      );
+
       deliveryPreviews.forEach((url) => URL.revokeObjectURL(url));
       setDeliveryFiles([]);
       setDeliveryPreviews([]);
@@ -506,7 +614,15 @@ export default function OrderDetailPage() {
       setActionError(error.message);
       return;
     }
+
+    void sendOrderStatusNotification(
+      order.provider_id,
+      `اكتمل الطلب وتم تحويل مستحقاتك (${formattedOrderCode})`,
+      `أكد صاحب الطلب استلام "${listingRecord?.service_name || 'الخدمة'}" وتم إيداع صافي المبلغ في محفظتك.`
+    );
+
     fetchOrderData();
+    fetchWalletBalance();
   };
 
   const handleEvidenceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -582,6 +698,13 @@ export default function OrderDetailPage() {
 
       if (error) throw error;
 
+      const otherUserId = isClient ? order.provider_id : order.client_id;
+      void sendOrderStatusNotification(
+        otherUserId,
+        `تم فتح نزاع على الطلب (${formattedOrderCode})`,
+        `تم تعليق الطلب مؤقتاً لمراجعة إدارة مِهرة. السبب: ${finalReason}`
+      );
+
       if (evidencePreview) {
         URL.revokeObjectURL(evidencePreview);
       }
@@ -611,7 +734,18 @@ export default function OrderDetailPage() {
       setActionError(error.message);
       return;
     }
+
+    const otherUserId = isClient ? order.provider_id : order.client_id;
+    void sendOrderStatusNotification(
+      otherUserId,
+      `تم إلغاء الطلب (${formattedOrderCode})`,
+      isProvider
+        ? `اعتذر مقدم الخدمة عن تنفيذ طلب "${listingRecord?.service_name || 'الخدمة'}" وتم إرجاع المبلغ المحجوز.`
+        : `قام صاحب الطلب بإلغاء طلب "${listingRecord?.service_name || 'الخدمة'}".`
+    );
+
     fetchOrderData();
+    fetchWalletBalance();
   };
 
   const handleContact = async () => {
@@ -646,9 +780,6 @@ export default function OrderDetailPage() {
     }, 250);
   };
 
-  const formattedOrderCode = `#MHR-${order.id.slice(0, 8).toUpperCase()}`;
-  const paymentRefCode = orderAny.payment_reference || `WAL-${order.id.slice(0, 6).toUpperCase()}`;
-
   const handleCopyOrderNumber = () => {
     navigator.clipboard.writeText(formattedOrderCode);
     setCopiedId(true);
@@ -662,6 +793,7 @@ export default function OrderDetailPage() {
     provider_verified?: boolean | null;
     city?: string | null;
     district?: string | null;
+    phone?: string | null;
     experience_years?: number | null;
     bio?: string | null;
   } | undefined;
@@ -671,6 +803,9 @@ export default function OrderDetailPage() {
   const isOtherPartyVerified = Boolean(
     otherPartyRecord?.is_verified || otherPartyRecord?.provider_verified
   );
+
+  const cleanPhone = (otherPartyRecord?.phone || '').replace(/[^0-9+]/g, '');
+  const whatsappPhone = cleanPhone.startsWith('0') ? `967${cleanPhone.slice(1)}` : cleanPhone;
 
   const clientPartyRecord = order.client as unknown as {
     business_name?: string | null;
@@ -686,14 +821,6 @@ export default function OrderDetailPage() {
     clientPartyRecord?.business_name || clientPartyRecord?.full_name || 'صاحب الطلب';
   const providerDisplayName =
     providerPartyRecord?.business_name || providerPartyRecord?.full_name || 'مقدم الخدمة';
-
-  const listingRecord = order.listing as unknown as {
-    service_name?: string | null;
-    description?: string | null;
-    city?: string | null;
-    category?: string | null;
-    listing_type?: string | null;
-  } | undefined;
 
   const completionNote = parsedDelivery.cleanNote;
   const statusMeta = getStatusMeta();
@@ -715,7 +842,6 @@ export default function OrderDetailPage() {
   const baseServiceAmount = order.provider_net || 0;
   const platformFeeAmount = Math.max(0, (order.customer_total || 0) - baseServiceAmount);
 
-  // استخراج أوقات المراحل من السجل إن وجدت
   const createdTimeStr = createdDateObj.toLocaleTimeString('ar-YE', { hour: '2-digit', minute: '2-digit' });
   const inProgressLog = logs.find((l) => l.title.includes('بدء') || l.title.includes('قبول') || l.title.includes('تنفيذ'));
   const deliveredLog = logs.find((l) => l.title.includes('تسليم') || l.title.includes('إنهاء'));
@@ -740,338 +866,434 @@ export default function OrderDetailPage() {
       : '—',
   ];
 
-  // ترتيب السجل الزمني من الأحدث للأقدم
   const reversedLogs = [...logs].reverse();
 
   return (
-    <div className="pb-24 pt-6 max-w-6xl mx-auto px-4 sm:px-6 space-y-6">
-      {/* =================================================================
-          1. شريط التنقل العلوي
-         ================================================================= */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <Link
-            to="/orders"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 transition-colors shadow-2xs"
-          >
-            <ArrowRight size={15} />
-            <span>جميع الطلبات</span>
-          </Link>
-          <Link
-            to="/orders"
-            className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 transition-colors shadow-2xs"
-          >
-            <Search size={14} className="text-slate-400" />
-            <span>تتبع طلب آخر</span>
-          </Link>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span
-            className={`text-xs font-bold px-3.5 py-1.5 rounded-full border ${
-              isProvider
-                ? 'bg-[#0F292E]/5 text-[#0F292E] border-[#0F292E]/20'
-                : isClient
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
-                : 'bg-slate-100 text-slate-700 border-slate-200'
-            }`}
-          >
-            {isProvider ? 'أنت: مقدم الخدمة' : isClient ? 'أنت: صاحب الطلب' : 'عرض الإدارة'}
-          </span>
-        </div>
-      </div>
-
-      {/* تنبيه حالة الدفع */}
-      {isPendingPayment && (
-        <div className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-900 flex items-start gap-3 border border-amber-200">
-          <CreditCard size={20} className="shrink-0 mt-0.5 text-amber-600" />
-          <div>
-            <h4 className="font-black text-sm">
-              {hasSubmittedPayment
-                ? 'تم إرسال بيانات الدفع — بانتظار التفعيل'
-                : 'الطلب بانتظار إتمام الدفع'}
-            </h4>
-            <p className="text-xs text-amber-800 mt-1 leading-relaxed">
-              {isClient
-                ? 'اضغط على «دفع الآن من المحفظة» لحجز المبلغ بأمان وتفعيل الطلب عند مقدم الخدمة فوراً.'
-                : 'بانتظار إتمام صاحب الطلب للدفع وحجز المبلغ قبل بدء التنفيذ.'}
-            </p>
+    <div className="min-h-screen bg-[#F8FAFC] pb-24 pt-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-6">
+        {/* =================================================================
+1. شريط التنقل العلوي
+           ================================================================= */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Link
+              to="/orders"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-white border border-slate-200/85 hover:border-indigo-200 hover:text-[#312E81] text-xs font-extrabold text-slate-700 transition-colors shadow-2xs"
+            >
+              <ArrowRight size={15} />
+              <span>جميع الطلبات</span>
+            </Link>
+            <Link
+              to="/services"
+              className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-white border border-slate-200/85 hover:border-indigo-200 hover:text-[#312E81] text-xs font-extrabold text-slate-700 transition-colors shadow-2xs"
+            >
+              <Search size={14} className="text-[#0D9488]" />
+              <span>تصفح الخدمات</span>
+            </Link>
           </div>
-        </div>
-      )}
 
-      {/* تنبيه الأخطاء */}
-      {actionError && !showDisputeModal && !showDeliverModal && (
-        <div className="rounded-2xl bg-error-50 p-4 text-sm text-error-700 flex items-center justify-between border border-error-200">
           <div className="flex items-center gap-2">
-            <AlertTriangle size={18} className="shrink-0" />
-            <span>{actionError}</span>
-          </div>
-          <button type="button" onClick={() => setActionError(null)} className="font-bold text-xs underline">
-            تجاهل
-          </button>
-        </div>
-      )}
-
-      {/* =================================================================
-          2. بطاقة رأس الطلب والحالة + شريط التقدم الأفقي ذو الـ 4 خطوات
-         ================================================================= */}
-      <section className="bg-white rounded-3xl border border-slate-200/80 p-6 sm:p-8 shadow-sm">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-8 border-b border-slate-100">
-          {/* الجانب الأيمن: رقم الطلب + الحالة + العنوان الرئيسي + تاريخ تقديم الطلب */}
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* شارة رقم الطلب مع زر النسخ */}
-              <button
-                type="button"
-                onClick={handleCopyOrderNumber}
-                title="نسخ رقم الطلب"
-                className="inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-800 text-xs font-bold transition-colors"
-              >
-                <span>رقم الطلب</span>
-                <span className="font-mono font-black" dir="ltr">{formattedOrderCode}</span>
-                {copiedId ? (
-                  <Check size={13} className="text-emerald-600" />
-                ) : (
-                  <Copy size={13} className="text-slate-400" />
-                )}
-              </button>
-
-              {/* شارة الحالة */}
-              <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${statusMeta.badgeClass}`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
-                {statusMeta.label}
-              </span>
-            </div>
-
-            <h1 className="text-xl sm:text-2xl lg:text-[26px] font-black text-slate-900 leading-snug">
-              {statusMeta.headline}
-            </h1>
-
-            <p className="text-xs sm:text-sm text-slate-500">
-              تاريخ تقديم الطلب: <span className="font-semibold text-slate-600">{formattedFullDateTime}</span>
-            </p>
-          </div>
-
-          {/* الجانب الأيسر: بطاقة حالة المسار والجدول الزمني */}
-          <div className="flex items-center justify-between lg:justify-end gap-4 bg-slate-50/90 border border-slate-200/80 rounded-2xl px-5 py-4 min-w-[240px]">
-            <div className="text-right">
-              <span className="text-[11px] font-bold text-slate-400 block mb-0.5">حالة مسار الطلب</span>
-              <span className="text-base sm:text-lg font-black text-slate-900 block">{statusMeta.stepTitle}</span>
-              <span className="text-xs font-bold text-emerald-600 block mt-0.5">{statusMeta.stepSub}</span>
-            </div>
-            <div className="w-11 h-11 rounded-xl bg-white border border-slate-200/80 flex items-center justify-center text-slate-700 shrink-0 shadow-2xs">
-              <Calendar size={20} />
-            </div>
+            <span
+              className={`text-xs font-extrabold px-3.5 py-1.5 rounded-full border ${
+                isProvider
+                  ? 'bg-[#EEF2FF] text-[#312E81] border-indigo-200/80'
+                  : isClient
+                  ? 'bg-teal-50 text-teal-800 border-teal-200/80'
+                  : 'bg-slate-100 text-slate-700 border-slate-200'
+              }`}
+            >
+              {isProvider ? 'أنت: مقدم الخدمة' : isClient ? 'أنت: صاحب الطلب' : 'عرض الإدارة'}
+            </span>
           </div>
         </div>
 
-        {/* شريط التقدم الأفقي (4 مراحل) */}
-        {!isCancelledOrRefunded && !isDisputed ? (
-          <div className="pt-8">
-            <div className="relative">
-              {/* الخط الخلفي */}
-              <div className="hidden sm:block absolute top-6 right-[12%] left-[12%] h-0.5 bg-slate-200 rounded-full" />
-              {/* الخط النشط */}
-              <div
-                className="hidden sm:block absolute top-6 right-[12%] h-0.5 bg-emerald-600 rounded-full transition-all duration-500"
-                style={{ width: `calc(${getProgressPercentage()} * 0.76)` }}
-              />
-
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-6 relative z-10">
-                {PROGRESS_STEPS.map((step, idx) => {
-                  const state = getStepStatus(step.status);
-                  return (
-                    <div key={step.status} className="flex sm:flex-col items-center sm:text-center gap-4 sm:gap-2.5">
-                      <div
-                        className={`w-12 h-12 rounded-full flex items-center justify-center border-2 transition-all shrink-0 ${
-                          state === 'completed'
-                            ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm'
-                            : state === 'current'
-                            ? 'bg-[#0F292E] border-[#0F292E] text-white ring-4 ring-emerald-500/15 shadow-sm'
-                            : 'bg-white border-slate-200 text-slate-400'
-                        }`}
-                      >
-                        {state === 'completed' ? (
-                          <Check size={20} strokeWidth={2.5} />
-                        ) : state === 'current' ? (
-                          <Wrench size={19} />
-                        ) : idx === 2 ? (
-                          <FileCheck2 size={19} />
-                        ) : (
-                          <CheckCircle2 size={19} />
-                        )}
-                      </div>
-
-                      <div>
-                        <h3 className={`text-sm font-black ${state === 'upcoming' ? 'text-slate-400' : 'text-slate-900'}`}>
-                          {step.label}
-                        </h3>
-                        <p className="text-xs text-slate-500 mt-0.5">{step.sublabel}</p>
-                        <span className="text-[11px] text-slate-400 font-mono mt-1 block" dir="ltr">
-                          {stepTimestamps[idx]}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+        {/* تنبيه حالة الدفع */}
+        {isPendingPayment && (
+          <div className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-900 flex items-start gap-3 border border-amber-200">
+            <CreditCard size={20} className="shrink-0 mt-0.5 text-amber-600" />
+            <div>
+              <h4 className="font-black text-sm">
+                {hasSubmittedPayment
+                  ? 'تم إرسال بيانات الدفع — بانتظار التفعيل'
+                  : 'الطلب بانتظار إتمام الدفع'}
+              </h4>
+              <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+                {isClient
+                  ? 'اضغط على «دفع الآن من المحفظة» لحجز المبلغ بأمان وتفعيل الطلب عند مقدم الخدمة فوراً.'
+                  : 'بانتظار إتمام صاحب الطلب للدفع وحجز المبلغ قبل بدء التنفيذ.'}
+              </p>
             </div>
-          </div>
-        ) : (
-          <div
-            className={`mt-6 p-4 rounded-2xl space-y-3 ${
-              isCancelledOrRefunded
-                ? 'bg-error-50 text-error-800 border border-error-200'
-                : 'bg-orange-50 text-orange-900 border border-orange-200'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <AlertCircle className="shrink-0" size={24} />
-              <div>
-                <h4 className="font-black text-sm">
-                  {isCancelledOrRefunded
-                    ? 'تم إلغاء هذا الطلب'
-                    : `الطلب قيد مراجعة النزاع (${formattedOrderCode})`}
-                </h4>
-                <p className="text-xs opacity-90 mt-0.5">
-                  {isCancelledOrRefunded
-                    ? 'تم إلغاء الطلب وإرجاع المبلغ المحجوز.'
-                    : 'تم إيقاف تحويل المبلغ مؤقتاً لحين مراجعة المشكلة من إدارة مِهرة.'}
-                </p>
-              </div>
-            </div>
-
-            {isDisputed && activeDispute && (
-              <div className="rounded-xl bg-white/90 p-3.5 text-xs space-y-1.5 border border-orange-200/80">
-                <p><strong className="text-slate-800">سبب النزاع:</strong> {activeDispute.reason}</p>
-                {activeDispute.details && <p><strong className="text-slate-800">التفاصيل:</strong> {activeDispute.details}</p>}
-                {signedEvidenceUrl && (
-                  <div className="pt-1.5">
-                    <p className="font-bold text-slate-700 mb-1.5">الصورة المرفقة:</p>
-                    <a href={signedEvidenceUrl} target="_blank" rel="noopener noreferrer">
-                      <img
-                        src={signedEvidenceUrl}
-                        alt="دليل النزاع"
-                        className="max-h-48 rounded-xl border border-slate-200 object-contain"
-                      />
-                    </a>
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         )}
-      </section>
 
-      {/* =================================================================
-          3. الشبكة الرئيسية (العمود الأيمن 2/3 + العمود الأيسر 1/3)
-         ================================================================= */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-        {/* ==============================================================
-            العمود الأيمن (2/3): الإجراءات + تفاصيل الطلب والخدمة + مقدم الخدمة + سجل التحديثات
-           ============================================================== */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* لوحة الإجراءات التفاعلية لمقدم الخدمة */}
-          {isProvider && (isPendingPayment || isPaidAndReady || isInProgress || isAwaitingConfirmation || isCompleted) && (
-            <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
-                  <Shield size={18} className="text-emerald-600" />
-                  <span>إجراءات مقدم الخدمة</span>
-                </h2>
+        {/* تنبيه الأخطاء + رابط شحن المحفظة */}
+        {actionError && !showDisputeModal && !showDeliverModal && (
+          <div className="rounded-2xl bg-error-50 p-4 text-sm text-error-700 flex flex-wrap items-center justify-between gap-3 border border-error-200">
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={18} className="shrink-0" />
+              <span className="text-xs sm:text-sm font-bold">{actionError}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {insufficientBalance && (
+                <Link
+                  to="/wallet"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0D9488] text-white text-xs font-bold hover:bg-teal-700"
+                >
+                  <Wallet size={14} />
+                  <span>شحن المحفظة</span>
+                </Link>
+              )}
+              <button type="button" onClick={() => setActionError(null)} className="font-bold text-xs underline">
+                تجاهل
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* =================================================================
+2. بطاقة رأس الطلب والحالة + شريط التقدم الأفقي ذو الـ 4 خطوات
+           ================================================================= */}
+        <section className="bg-white rounded-3xl border border-slate-200/85 p-6 sm:p-8 shadow-xs">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-8 border-b border-slate-100">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleCopyOrderNumber}
+                  title="نسخ رقم الطلب"
+                  className="inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-800 text-xs font-bold transition-colors"
+                >
+                  <span>رقم الطلب</span>
+                  <span className="font-mono font-black" dir="ltr">{formattedOrderCode}</span>
+                  {copiedId ? (
+                    <Check size={13} className="text-[#0D9488]" />
+                  ) : (
+                    <Copy size={13} className="text-slate-400" />
+                  )}
+                </button>
+
+                <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${statusMeta.badgeClass}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`} />
+                  {statusMeta.label}
+                </span>
               </div>
 
-              <div className="space-y-4">
-                {isPendingPayment && (
-                  <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 text-xs font-bold text-amber-800 flex items-center gap-2">
-                    <Clock size={16} className="shrink-0 text-amber-600" />
-                    <span>بانتظار إتمام صاحب الطلب للدفع حتى يظهر لك زر بدء العمل.</span>
-                  </div>
-                )}
+              <h1 className="text-xl sm:text-2xl lg:text-[26px] font-black text-slate-900 leading-snug">
+                {statusMeta.headline}
+              </h1>
 
-                {isPaidAndReady && (
-                  <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs font-bold text-emerald-800 flex items-center gap-2">
-                    <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
-                    <span>المبلغ محجوز بأمان في مِهرة. اضغط على «تأكيد القبول وبدء العمل» للبدء.</span>
-                  </div>
-                )}
+              <p className="text-xs sm:text-sm text-slate-500">
+                تاريخ تقديم الطلب: <span className="font-semibold text-slate-600">{formattedFullDateTime}</span>
+              </p>
+            </div>
 
-                {isAwaitingConfirmation && (
-                  <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 text-xs font-bold text-slate-700 flex items-center gap-2">
-                    <Clock size={16} className="shrink-0 text-[#0F292E]" />
-                    <span>تم تسجيل التسليم بنجاح. بانتظار تأكيد صاحب الطلب لتحويل المبلغ إلى محفظتك.</span>
-                  </div>
-                )}
+            <div className="flex items-center justify-between lg:justify-end gap-4 bg-slate-50/90 border border-slate-200/80 rounded-2xl px-5 py-4 min-w-[240px]">
+              <div className="text-right">
+                <span className="text-[11px] font-bold text-slate-400 block mb-0.5">حالة مسار الطلب</span>
+                <span className="text-base sm:text-lg font-black text-slate-900 block">{statusMeta.stepTitle}</span>
+                <span className="text-xs font-bold text-[#0D9488] block mt-0.5">{statusMeta.stepSub}</span>
+              </div>
+              <div className="w-11 h-11 rounded-xl bg-white border border-slate-200/80 flex items-center justify-center text-[#312E81] shrink-0 shadow-2xs">
+                <Calendar size={20} />
+              </div>
+            </div>
+          </div>
 
-                {isCompleted && (
-                  <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs font-bold text-emerald-800 flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2">
-                      <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
-                      تم تأكيد الاستلام وإيداع المبلغ في محفظتك.
-                    </span>
-                    <Link to="/wallet" className="inline-flex items-center gap-1 underline text-emerald-900">
-                      <Wallet size={14} /> المحفظة
-                    </Link>
-                  </div>
-                )}
+          {/* شريط التقدم الأفقي (4 مراحل) */}
+          {!isCancelledOrRefunded && !isDisputed ? (
+            <div className="pt-8">
+              <div className="relative">
+                <div className="hidden sm:block absolute top-6 right-[12%] left-[12%] h-0.5 bg-slate-200 rounded-full" />
+                <div
+                  className="hidden sm:block absolute top-6 right-[12%] h-0.5 bg-[#0D9488] rounded-full transition-all duration-500"
+                  style={{ width: `calc(${getProgressPercentage()} * 0.76)` }}
+                />
 
-                <div className="flex flex-wrap gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-6 relative z-10">
+                  {PROGRESS_STEPS.map((step, idx) => {
+                    const state = getStepStatus(step.status);
+                    return (
+                      <div key={step.status} className="flex sm:flex-col items-center sm:text-center gap-4 sm:gap-2.5">
+                        <div
+                          className={`w-12 h-12 rounded-full flex items-center justify-center border-2 transition-all shrink-0 ${
+                            state === 'completed'
+                              ? 'bg-[#0D9488] border-[#0D9488] text-white shadow-xs'
+                              : state === 'current'
+                              ? 'bg-[#312E81] border-[#312E81] text-white ring-4 ring-indigo-500/15 shadow-xs'
+                              : 'bg-white border-slate-200 text-slate-400'
+                          }`}
+                        >
+                          {state === 'completed' ? (
+                            <Check size={20} strokeWidth={2.5} />
+                          ) : state === 'current' ? (
+                            <Wrench size={19} />
+                          ) : idx === 2 ? (
+                            <FileCheck2 size={19} />
+                          ) : (
+                            <CheckCircle2 size={19} />
+                          )}
+                        </div>
+
+                        <div>
+                          <h3 className={`text-sm font-black ${state === 'upcoming' ? 'text-slate-400' : 'text-slate-900'}`}>
+                            {step.label}
+                          </h3>
+                          <p className="text-xs text-slate-500 mt-0.5">{step.sublabel}</p>
+                          <span className="text-[11px] text-slate-400 font-mono mt-1 block" dir="ltr">
+                            {stepTimestamps[idx]}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div
+              className={`mt-6 p-4 rounded-2xl space-y-3 ${
+                isCancelledOrRefunded
+                  ? 'bg-error-50 text-error-800 border border-error-200'
+                  : 'bg-orange-50 text-orange-900 border border-orange-200'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <AlertCircle className="shrink-0" size={24} />
+                <div>
+                  <h4 className="font-black text-sm">
+                    {isCancelledOrRefunded
+                      ? 'تم إلغاء هذا الطلب'
+                      : `الطلب قيد مراجعة النزاع (${formattedOrderCode})`}
+                  </h4>
+                  <p className="text-xs opacity-90 mt-0.5">
+                    {isCancelledOrRefunded
+                      ? 'تم إلغاء الطلب وإرجاع المبلغ المحجوز.'
+                      : 'تم إيقاف تحويل المبلغ مؤقتاً لحين مراجعة المشكلة من إدارة مِهرة.'}
+                  </p>
+                </div>
+              </div>
+
+              {isDisputed && activeDispute && (
+                <div className="rounded-xl bg-white/90 p-3.5 text-xs space-y-1.5 border border-orange-200/80">
+                  <p><strong className="text-slate-800">سبب النزاع:</strong> {activeDispute.reason}</p>
+                  {activeDispute.details && <p><strong className="text-slate-800">التفاصيل:</strong> {activeDispute.details}</p>}
+                  {signedEvidenceUrl && (
+                    <div className="pt-1.5">
+                      <p className="font-bold text-slate-700 mb-1.5">الصورة المرفقة:</p>
+                      <a href={signedEvidenceUrl} target="_blank" rel="noopener noreferrer">
+                        <img
+                          src={signedEvidenceUrl}
+                          alt="دليل النزاع"
+                          className="max-h-48 rounded-xl border border-slate-200 object-contain"
+                        />
+                      </a>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* =================================================================
+3. الشبكة الرئيسية (العمود الأيمن 2/3 + العمود الأيسر 1/3)
+           ================================================================= */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          {/* ==============================================================
+              العمود الأيمن (2/3): الإجراءات + تفاصيل الطلب والخدمة + مقدم الخدمة + سجل التحديثات
+             ============================================================== */}
+          <div className="lg:col-span-2 space-y-6">
+            {/* لوحة الإجراءات التفاعلية لمقدم الخدمة */}
+            {isProvider && (isPendingPayment || isPaidAndReady || isInProgress || isAwaitingConfirmation || isCompleted) && (
+              <div className="bg-white rounded-3xl p-6 border border-slate-200/85 shadow-xs">
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
+                    <Shield size={18} className="text-[#0D9488]" />
+                    <span>إجراءات مقدم الخدمة</span>
+                  </h2>
+                </div>
+
+                <div className="space-y-4">
+                  {isPendingPayment && (
+                    <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 text-xs font-bold text-amber-800 flex items-center gap-2">
+                      <Clock size={16} className="shrink-0 text-amber-600" />
+                      <span>بانتظار إتمام صاحب الطلب للدفع حتى يظهر لك زر بدء العمل.</span>
+                    </div>
+                  )}
+
                   {isPaidAndReady && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={handleStartOrder}
-                        disabled={actionLoading}
-                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#0F292E] hover:bg-slate-800 text-white text-xs font-bold transition-colors flex-1 sm:flex-none"
-                      >
-                        {actionLoading ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
-                        <span>تأكيد القبول وبدء العمل</span>
-                      </button>
+                    <div className="rounded-2xl bg-teal-50/80 border border-teal-200 p-3.5 text-xs font-bold text-teal-900 flex items-center gap-2">
+                      <CheckCircle2 size={16} className="shrink-0 text-[#0D9488]" />
+                      <span>المبلغ محجوز بأمان في مِهرة. اضغط على «تأكيد القبول وبدء العمل» للبدء.</span>
+                    </div>
+                  )}
+
+                  {isAwaitingConfirmation && (
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 text-xs font-bold text-slate-700 flex items-center gap-2">
+                      <Clock size={16} className="shrink-0 text-[#312E81]" />
+                      <span>تم تسجيل التسليم بنجاح. بانتظار تأكيد صاحب الطلب لتحويل المبلغ إلى محفظتك.</span>
+                    </div>
+                  )}
+
+                  {isCompleted && (
+                    <div className="rounded-2xl bg-teal-50/80 border border-teal-200 p-3.5 text-xs font-bold text-teal-900 flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-2">
+                        <CheckCircle2 size={16} className="shrink-0 text-[#0D9488]" />
+                        تم تأكيد الاستلام وإيداع المبلغ في محفظتك.
+                      </span>
+                      <Link to="/wallet" className="inline-flex items-center gap-1 underline text-[#312E81]">
+                        <Wallet size={14} /> المحفظة
+                      </Link>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-3">
+                    {isPaidAndReady && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleStartOrder}
+                          disabled={actionLoading}
+                          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-[#312E81] hover:bg-[#3730A3] text-white text-xs font-bold transition-colors flex-1 sm:flex-none"
+                        >
+                          {actionLoading ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
+                          <span>تأكيد القبول وبدء العمل</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCancelOrder}
+                          disabled={actionLoading}
+                          className="btn-ghost !bg-error-50 !text-error-600 flex-1 sm:flex-none"
+                        >
+                          رفض الطلب
+                        </button>
+                      </>
+                    )}
+
+                    {isPendingPayment && (
                       <button
                         type="button"
                         onClick={handleCancelOrder}
                         disabled={actionLoading}
-                        className="btn-ghost !bg-error-50 !text-error-600 flex-1 sm:flex-none"
+                        className="btn-ghost !bg-error-50 !text-error-600"
                       >
                         رفض الطلب
                       </button>
-                    </>
-                  )}
+                    )}
 
-                  {isPendingPayment && (
-                    <button
-                      type="button"
-                      onClick={handleCancelOrder}
-                      disabled={actionLoading}
-                      className="btn-ghost !bg-error-50 !text-error-600"
-                    >
-                      رفض الطلب
-                    </button>
+                    {isInProgress && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActionError(null);
+                            setDeliverNote('');
+                            setDeliveryFiles([]);
+                            setDeliveryPreviews([]);
+                            setShowDeliverModal(true);
+                          }}
+                          disabled={actionLoading}
+                          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-l from-[#3730A3] to-[#0D9488] hover:opacity-95 text-white text-xs font-bold transition-all flex-1 sm:flex-none"
+                        >
+                          <CheckCircle2 size={16} />
+                          <span>تسليم العمل / إنهاء الشفت</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActionError(null);
+                            setDisputeReason('مشكلة أثناء تنفيذ الشفت أو الخدمة');
+                            setShowDisputeModal(true);
+                          }}
+                          disabled={actionLoading}
+                          className="btn-ghost !bg-error-50 !text-error-600"
+                        >
+                          <ShieldAlert size={16} /> فتح نزاع
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* لوحة الإجراءات التفاعلية لصاحب الطلب */}
+            {isClient && (isPendingPayment || isPaidAndReady || isInProgress || isAwaitingConfirmation || isCompleted) && (
+              <div className="bg-white rounded-3xl p-6 border border-slate-200/85 shadow-xs">
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
+                    <Shield size={18} className="text-[#0D9488]" />
+                    <span>إجراءات صاحب الطلب</span>
+                  </h2>
+                  {isPendingPayment && walletBalance !== null && (
+                    <span className="text-xs font-bold text-slate-500 bg-slate-100 px-3 py-1 rounded-full">
+                      رصيد المحفظة: <strong className="text-slate-900">{formatYER(walletBalance)} ر.ي</strong>
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-4">
+                  {isPaidAndReady && (
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 text-xs font-bold text-slate-700 flex items-center gap-2">
+                      <Clock size={16} className="shrink-0 text-[#312E81]" />
+                      <span>المبلغ محجوز بأمان في مِهرة. بانتظار قبول مقدم الخدمة وبدء العمل.</span>
+                    </div>
                   )}
 
                   {isInProgress && (
-                    <>
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 text-xs font-bold text-slate-700 flex items-center gap-2">
+                      <Loader2 size={16} className="shrink-0 animate-spin text-[#312E81]" />
+                      <span>مقدم الخدمة يعمل على طلبك حالياً. عند انتهائه سيصلك إشعار لتأكيد الاستلام.</span>
+                    </div>
+                  )}
+
+                  {isAwaitingConfirmation && (
+                    <div className="rounded-2xl bg-teal-50/80 border border-teal-200 p-3.5 text-xs font-bold text-teal-900 flex items-center gap-2">
+                      <CheckCircle2 size={16} className="shrink-0 text-[#0D9488]" />
+                      <span>أنهى مقدم الخدمة العمل! يرجى مراجعة الصور والملاحظات والضغط على «تأكيد الاستلام» لتحويل المبلغ له.</span>
+                    </div>
+                  )}
+
+                  {isCompleted && (
+                    <div className="rounded-2xl bg-teal-50/80 border border-teal-200 p-3.5 text-xs font-bold text-teal-900 flex items-center gap-2">
+                      <CheckCircle2 size={16} className="shrink-0 text-[#0D9488]" />
+                      <span>تم تأكيد إنجاز الشفت / الخدمة واكتمال الطلب بنجاح.</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-3">
+                    {isAwaitingConfirmation && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setShowClientConfirmModal(true)}
+                          disabled={actionLoading}
+                          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-l from-[#3730A3] to-[#0D9488] hover:opacity-95 text-white text-xs font-bold transition-all w-full sm:w-auto"
+                        >
+                          <CheckCircle2 size={16} />
+                          <span>تأكيد الاستلام والإنجاز</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActionError(null);
+                            setDisputeReason('عدم مطابقة العمل للاتفاق');
+                            setShowDisputeModal(true);
+                          }}
+                          disabled={actionLoading}
+                          className="btn-ghost !bg-error-50 !text-error-600"
+                        >
+                          <ShieldAlert size={16} /> لم يتم الإنجاز / فتح نزاع
+                        </button>
+                      </>
+                    )}
+
+                    {isInProgress && (
                       <button
                         type="button"
                         onClick={() => {
                           setActionError(null);
-                          setDeliverNote('');
-                          setDeliveryFiles([]);
-                          setDeliveryPreviews([]);
-                          setShowDeliverModal(true);
-                        }}
-                        disabled={actionLoading}
-                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors flex-1 sm:flex-none"
-                      >
-                        <CheckCircle2 size={16} />
-                        <span>تسليم العمل / إنهاء الشفت</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActionError(null);
-                          setDisputeReason('مشكلة أثناء تنفيذ الشفت أو الخدمة');
+                          setDisputeReason('تأخر أو مشكلة في تنفيذ الشفت أو الخدمة');
                           setShowDisputeModal(true);
                         }}
                         disabled={actionLoading}
@@ -1079,527 +1301,464 @@ export default function OrderDetailPage() {
                       >
                         <ShieldAlert size={16} /> فتح نزاع
                       </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
+                    )}
 
-          {/* لوحة الإجراءات التفاعلية لصاحب الطلب */}
-          {isClient && (isPendingPayment || isPaidAndReady || isInProgress || isAwaitingConfirmation || isCompleted) && (
-            <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
-                  <Shield size={18} className="text-emerald-600" />
-                  <span>إجراءات صاحب الطلب</span>
-                </h2>
-              </div>
-
-              <div className="space-y-4">
-                {isPaidAndReady && (
-                  <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 text-xs font-bold text-slate-700 flex items-center gap-2">
-                    <Clock size={16} className="shrink-0 text-[#0F292E]" />
-                    <span>المبلغ محجوز بأمان في مِهرة. بانتظار قبول مقدم الخدمة وبدء العمل.</span>
-                  </div>
-                )}
-
-                {isInProgress && (
-                  <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 text-xs font-bold text-slate-700 flex items-center gap-2">
-                    <Loader2 size={16} className="shrink-0 animate-spin text-[#0F292E]" />
-                    <span>مقدم الخدمة يعمل على طلبك حالياً. عند انتهائه سيصلك إشعار لتأكيد الاستلام.</span>
-                  </div>
-                )}
-
-                {isAwaitingConfirmation && (
-                  <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs font-bold text-emerald-800 flex items-center gap-2">
-                    <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
-                    <span>أنهى مقدم الخدمة العمل! يرجى مراجعة الصور والملاحظات والضغط على «تأكيد الاستلام» لتحويل المبلغ له.</span>
-                  </div>
-                )}
-
-                {isCompleted && (
-                  <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs font-bold text-emerald-800 flex items-center gap-2">
-                    <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
-                    <span>تم تأكيد إنجاز الشفت / الخدمة واكتمال الطلب بنجاح.</span>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap gap-3">
-                  {isAwaitingConfirmation && (
-                    <>
+                    {isPendingPayment && (
                       <button
                         type="button"
-                        onClick={() => setShowClientConfirmModal(true)}
+                        onClick={handlePayFromWallet}
                         disabled={actionLoading}
-                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors w-full sm:w-auto"
+                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-l from-[#3730A3] to-[#0D9488] hover:opacity-95 text-white text-xs font-bold transition-all"
                       >
-                        <CheckCircle2 size={16} />
-                        <span>تأكيد الاستلام والإنجاز</span>
+                        {actionLoading ? <Loader2 size={16} className="animate-spin" /> : <Wallet size={16} />}
+                        <span>دفع الآن من المحفظة ({formatYER(Number(order.customer_total || 0))} ر.ي)</span>
                       </button>
+                    )}
+
+                    {(isPendingPayment || isPaidAndReady) && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setActionError(null);
-                          setDisputeReason('عدم مطابقة العمل للاتفاق');
-                          setShowDisputeModal(true);
-                        }}
+                        onClick={handleCancelOrder}
                         disabled={actionLoading}
                         className="btn-ghost !bg-error-50 !text-error-600"
                       >
-                        <ShieldAlert size={16} /> لم يتم الإنجاز / فتح نزاع
+                        {isPaidAndReady ? 'إلغاء الطلب واسترداد المبلغ' : 'إلغاء الطلب'}
                       </button>
-                    </>
-                  )}
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
+            {isAdmin && !isClient && !isProvider && (
+              <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-xs">
+                <h2 className="text-base font-black text-slate-900 mb-4 flex items-center gap-2">
+                  <Shield size={18} className="text-[#312E81]" /> إجراءات الإدارة
+                </h2>
+                <div className="flex flex-wrap gap-3">
+                  {isPaidAndReady && (
+                    <button type="button" onClick={handleStartOrder} disabled={actionLoading} className="btn-primary">
+                      بدء العمل (إدارة)
+                    </button>
+                  )}
                   {isInProgress && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActionError(null);
-                        setDisputeReason('تأخر أو مشكلة في تنفيذ الشفت أو الخدمة');
-                        setShowDisputeModal(true);
-                      }}
-                      disabled={actionLoading}
-                      className="btn-ghost !bg-error-50 !text-error-600"
-                    >
-                      <ShieldAlert size={16} /> فتح نزاع
+                    <button type="button" onClick={() => setShowDeliverModal(true)} disabled={actionLoading} className="btn-primary !bg-[#0D9488]">
+                      تسليم العمل (إدارة)
                     </button>
                   )}
-
-                  {isPendingPayment && (
-                    <button
-                      type="button"
-                      onClick={handlePayFromWallet}
-                      disabled={actionLoading}
-                      className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors"
-                    >
-                      {actionLoading ? <Loader2 size={16} className="animate-spin" /> : <Wallet size={16} />}
-                      <span>دفع الآن من المحفظة</span>
+                  {isAwaitingConfirmation && (
+                    <button type="button" onClick={handleConfirmCompletion} disabled={actionLoading} className="btn-primary !bg-[#0D9488]">
+                      تأكيد التسليم وتحويل المبلغ (إدارة)
                     </button>
                   )}
-
                   {(isPendingPayment || isPaidAndReady) && (
-                    <button
-                      type="button"
-                      onClick={handleCancelOrder}
-                      disabled={actionLoading}
-                      className="btn-ghost !bg-error-50 !text-error-600"
-                    >
-                      {isPaidAndReady ? 'إلغاء الطلب واسترداد المبلغ' : 'إلغاء الطلب'}
+                    <button type="button" onClick={handleCancelOrder} disabled={actionLoading} className="btn-ghost !bg-error-50 !text-error-600">
+                      إلغاء الطلب
                     </button>
                   )}
                 </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {isAdmin && !isClient && !isProvider && (
-            <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm">
-              <h2 className="text-base font-black text-slate-900 mb-4 flex items-center gap-2">
-                <Shield size={18} className="text-[#0F292E]" /> إجراءات الإدارة
-              </h2>
-              <div className="flex flex-wrap gap-3">
-                {isPaidAndReady && (
-                  <button type="button" onClick={handleStartOrder} disabled={actionLoading} className="btn-primary">
-                    بدء العمل (إدارة)
-                  </button>
-                )}
-                {isInProgress && (
-                  <button type="button" onClick={() => setShowDeliverModal(true)} disabled={actionLoading} className="btn-primary !bg-emerald-600">
-                    تسليم العمل (إدارة)
-                  </button>
-                )}
-                {isAwaitingConfirmation && (
-                  <button type="button" onClick={handleConfirmCompletion} disabled={actionLoading} className="btn-primary !bg-emerald-600">
-                    تأكيد التسليم وتحويل المبلغ (إدارة)
-                  </button>
-                )}
-                {(isPendingPayment || isPaidAndReady) && (
-                  <button type="button" onClick={handleCancelOrder} disabled={actionLoading} className="btn-ghost !bg-error-50 !text-error-600">
-                    إلغاء الطلب
-                  </button>
+            {/* ==============================================================
+                بطاقة تفاصيل الطلب والخدمة + مرفقات وصور تسليم العمل
+               ============================================================== */}
+            <div className="bg-white rounded-3xl border border-slate-200/85 p-6 shadow-xs space-y-5">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-black text-slate-900">تفاصيل الطلب والخدمة</h2>
+                <span className="px-3.5 py-1 rounded-full bg-[#EEF2FF] text-[#312E81] border border-indigo-200/70 text-xs font-bold">
+                  {listingRecord?.category || 'مضمون عبر مِهرة'}
+                </span>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200/80 p-5 space-y-4">
+                <div className="flex items-start gap-4">
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#312E81] to-[#0D9488] text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <Briefcase size={24} />
+                  </div>
+
+                  <div className="flex-1 min-w-0">
+                    <span className="text-xs font-semibold text-slate-400 block mb-0.5">
+                      {listingRecord?.category || 'خدمات وشفتات مِهرة'}
+                    </span>
+                    <Link
+                      to={`/listing/${order.listing_id}`}
+                      className="text-base sm:text-lg font-black text-slate-900 hover:text-[#312E81] transition-colors block"
+                    >
+                      {listingRecord?.service_name || 'خدمة / شفت مِهرة'}
+                    </Link>
+                    {listingRecord?.description && (
+                      <p className="text-xs sm:text-sm text-slate-500 mt-1.5 leading-relaxed line-clamp-3">
+                        {listingRecord.description}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* شارات التفاصيل السفلية داخل بطاقة الخدمة */}
+                <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs font-bold text-slate-700">
+                    <span className="w-2 h-2 rounded-full bg-[#0D9488]" />
+                    <span>المدينة: {listingRecord?.city || DEFAULT_CITY}</span>
+                  </span>
+
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs font-bold text-slate-700">
+                    <Shield size={13} className="text-[#0D9488]" />
+                    <span>{isPendingPayment ? 'بانتظار الدفع' : 'مدفوع ومؤمّن'}</span>
+                  </span>
+
+                  {(completionNote || signedDeliveryUrls.length > 0) && (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-50/80 border border-teal-200/70 text-xs font-bold text-teal-800">
+                      <FileText size={13} />
+                      <span>
+                        {signedDeliveryUrls.length > 0
+                          ? `مرفق ${signedDeliveryUrls.length} صور لتسليم العمل`
+                          : 'مرفق ملاحظات التسليم'}
+                      </span>
+                    </span>
+                  )}
+                </div>
+
+                {/* صندوق ملاحظات وصور تسليم العمل المرفقة من مقدم الخدمة */}
+                {(completionNote || signedDeliveryUrls.length > 0) && (
+                  <div className="rounded-2xl bg-teal-50/60 border border-teal-200/80 p-4 space-y-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs sm:text-sm font-black text-teal-950 flex items-center gap-1.5">
+                        <CheckCircle2 size={16} className="text-[#0D9488] shrink-0" />
+                        <span>مخرجات وصور تسليم العمل من مقدم الخدمة</span>
+                      </p>
+                      {signedDeliveryUrls.length > 0 && (
+                        <span className="text-[11px] font-bold text-teal-800 bg-white px-2.5 py-0.5 rounded-full border border-teal-200">
+                          {signedDeliveryUrls.length} صور مرفقة
+                        </span>
+                      )}
+                    </div>
+
+                    {completionNote && (
+                      <p className="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-line bg-white/85 rounded-xl p-3 border border-teal-100">
+                        {completionNote}
+                      </p>
+                    )}
+
+                    {signedDeliveryUrls.length > 0 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                        {signedDeliveryUrls.map((url, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setPreviewLightboxUrl(url)}
+                            className="group relative aspect-video rounded-xl overflow-hidden border border-teal-200/90 bg-white shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#0D9488]"
+                          >
+                            <img
+                              src={url}
+                              alt={`صورة تسليم العمل ${idx + 1}`}
+                              className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                            <div className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/35 transition-colors flex items-center justify-center">
+                              <span className="opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/95 text-slate-900 text-[11px] font-bold shadow">
+                                <Eye size={13} />
+                                <span>معاينة</span>
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
-          )}
 
-          {/* ==============================================================
-              بطاقة تفاصيل الطلب والخدمة + مرفقات وصور تسليم العمل
-             ============================================================== */}
-          <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-sm space-y-5">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-lg font-black text-slate-900">تفاصيل الطلب والخدمة</h2>
-              <span className="px-3.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70 text-xs font-bold">
-                {listingRecord?.category || 'مضمون عبر مِهرة'}
-              </span>
-            </div>
+            {/* ==============================================================
+                بطاقة مقدم الخدمة / صاحب الطلب
+               ============================================================== */}
+            <div className="rounded-3xl border border-indigo-200/80 bg-gradient-to-l from-[#EEF2FF]/60 to-teal-50/40 p-5 sm:p-6 shadow-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <div className="relative shrink-0">
+                    <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#312E81] to-[#0D9488] text-white flex items-center justify-center font-black text-xl overflow-hidden shadow-xs">
+                      {otherParty?.avatar_url ? (
+                        <img
+                          src={otherParty.avatar_url}
+                          alt={otherPartyDisplayName}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        otherPartyDisplayName.charAt(0)
+                      )}
+                    </div>
+                    {isOtherPartyVerified && (
+                      <span
+                        title="حساب موثّق في مِهرة"
+                        className="absolute -bottom-1 -left-1 w-6 h-6 rounded-full bg-[#0D9488] text-white flex items-center justify-center ring-2 ring-white"
+                      >
+                        <BadgeCheck size={14} />
+                      </span>
+                    )}
+                  </div>
 
-            <div className="rounded-2xl border border-slate-200/80 p-5 space-y-4">
-              <div className="flex items-start gap-4">
-                <div className="w-14 h-14 rounded-2xl bg-[#0F292E] text-emerald-400 flex items-center justify-center shrink-0 shadow-xs">
-                  <Briefcase size={24} />
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 mb-1">
+                      <span className="px-2.5 py-0.5 rounded-full bg-white text-[#312E81] border border-indigo-200/70 text-[11px] font-bold">
+                        {isClient ? 'مقدم الخدمة' : 'صاحب الطلب'}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-600">
+                        <MapPin size={12} className="text-[#0D9488]" />
+                        {otherPartyRecord?.city || listingRecord?.city || DEFAULT_CITY}
+                      </span>
+                    </div>
+
+                    <h3 className="text-base sm:text-lg font-black text-slate-900">
+                      {otherPartyDisplayName}
+                    </h3>
+
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {Number(otherPartyRecord?.experience_years || 0) > 0
+                        ? `خبرة ${otherPartyRecord?.experience_years} سنوات • حساب مسجل في مِهرة`
+                        : isClient
+                        ? 'مقدم خدمة معتمد في منصة مِهرة'
+                        : 'صاحب طلب مسجل في منصة مِهرة'}
+                    </p>
+                  </div>
                 </div>
 
-                <div className="flex-1 min-w-0">
-                  <span className="text-xs font-semibold text-slate-400 block mb-0.5">
-                    {listingRecord?.category || 'خدمات وشفتات مِهرة'}
-                  </span>
+                <div className="flex items-center gap-2 self-end sm:self-center">
+                  {isEscrowSecured && cleanPhone && (
+                    <a
+                      href={`tel:${cleanPhone}`}
+                      title="اتصال هاتفي"
+                      className="w-10 h-10 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 flex items-center justify-center transition-colors shadow-2xs"
+                    >
+                      <Phone size={16} />
+                    </a>
+                  )}
+
+                  {isEscrowSecured && whatsappPhone && (
+                    <a
+                      href={`https://wa.me/${whatsappPhone}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="تواصل عبر واتساب"
+                      className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 hover:bg-teal-100 text-[#0D9488] flex items-center justify-center transition-colors shadow-2xs"
+                    >
+                      <MessageCircle size={16} />
+                    </a>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleContact}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#312E81] hover:bg-[#3730A3] text-white text-xs font-bold transition-colors shadow-xs"
+                  >
+                    <MessageSquare size={15} className="text-teal-300" />
+                    <span>مراسلة</span>
+                  </button>
+
                   <Link
                     to={`/listing/${order.listing_id}`}
-                    className="text-base sm:text-lg font-black text-slate-900 hover:text-emerald-700 transition-colors block"
+                    title="عرض تفاصيل الخدمة"
+                    className="w-10 h-10 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 flex items-center justify-center transition-colors shadow-2xs"
                   >
-                    {listingRecord?.service_name || 'خدمة / شفت مِهرة'}
+                    <User size={16} />
                   </Link>
-                  {listingRecord?.description && (
-                    <p className="text-xs sm:text-sm text-slate-500 mt-1.5 leading-relaxed line-clamp-3">
-                      {listingRecord.description}
-                    </p>
-                  )}
                 </div>
               </div>
-
-              {/* شارات التفاصيل السفلية داخل بطاقة الخدمة */}
-              <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs font-bold text-slate-700">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span>المدينة: {listingRecord?.city || DEFAULT_CITY}</span>
-                </span>
-
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80 text-xs font-bold text-slate-700">
-                  <Shield size={13} className="text-emerald-600" />
-                  <span>{isPendingPayment ? 'بانتظار الدفع' : 'مدفوع ومؤمّن'}</span>
-                </span>
-
-                {(completionNote || signedDeliveryUrls.length > 0) && (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200/70 text-xs font-bold text-emerald-800">
-                    <FileText size={13} />
-                    <span>
-                      {signedDeliveryUrls.length > 0
-                        ? `مرفق ${signedDeliveryUrls.length} صور لتسليم العمل`
-                        : 'مرفق ملاحظات التسليم'}
-                    </span>
-                  </span>
-                )}
-              </div>
-
-              {/* صندوق ملاحظات وصور تسليم العمل المرفقة من مقدم الخدمة */}
-              {(completionNote || signedDeliveryUrls.length > 0) && (
-                <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 p-4 space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs sm:text-sm font-black text-emerald-950 flex items-center gap-1.5">
-                      <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                      <span>مخرجات وصور تسليم العمل من مقدم الخدمة</span>
-                    </p>
-                    {signedDeliveryUrls.length > 0 && (
-                      <span className="text-[11px] font-bold text-emerald-700 bg-white px-2.5 py-0.5 rounded-full border border-emerald-200">
-                        {signedDeliveryUrls.length} صور مرفقة
-                      </span>
-                    )}
-                  </div>
-
-                  {completionNote && (
-                    <p className="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-line bg-white/80 rounded-xl p-3 border border-emerald-100">
-                      {completionNote}
-                    </p>
-                  )}
-
-                  {signedDeliveryUrls.length > 0 && (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                      {signedDeliveryUrls.map((url, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => setPreviewLightboxUrl(url)}
-                          className="group relative aspect-video rounded-xl overflow-hidden border border-emerald-200/90 bg-white shadow-2xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                        >
-                          <img
-                            src={url}
-                            alt={`صورة تسليم العمل ${idx + 1}`}
-                            className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          />
-                          <div className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/35 transition-colors flex items-center justify-center">
-                            <span className="opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/95 text-slate-900 text-[11px] font-bold shadow">
-                              <Eye size={13} />
-                              <span>معاينة</span>
-                            </span>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
-          </div>
 
-          {/* ==============================================================
-              بطاقة مقدم الخدمة / صاحب الطلب
-             ============================================================== */}
-          <div className="rounded-3xl border border-emerald-200/90 bg-emerald-50/20 p-5 sm:p-6 shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-4">
-                <div className="relative shrink-0">
-                  <div className="w-16 h-16 rounded-2xl bg-[#0F292E] text-white flex items-center justify-center font-black text-xl overflow-hidden shadow-xs">
-                    {otherParty?.avatar_url ? (
-                      <img
-                        src={otherParty.avatar_url}
-                        alt={otherPartyDisplayName}
-                        className="h-full w-full object-cover"
+            {/* ==============================================================
+                بطاقة سجل تحديثات الطلب
+               ============================================================== */}
+            <div className="bg-white rounded-3xl border border-slate-200/85 p-6 shadow-xs">
+              <h2 className="text-base sm:text-lg font-black text-slate-900 mb-5">
+                سجل تحديثات الطلب
+              </h2>
+
+              <div className="rounded-2xl border border-slate-200/80 p-5 space-y-5">
+                {reversedLogs.map((log, index) => {
+                  const cleanLogDesc = log.description
+                    ? parseDeliveryNote(log.description).cleanNote
+                    : '';
+                  return (
+                    <div key={log.id} className="flex items-start gap-3.5">
+                      <span
+                        className={`w-2.5 h-2.5 rounded-full mt-1.5 shrink-0 ${
+                          index === 0 ? 'bg-[#0D9488] ring-4 ring-teal-500/15' : 'bg-slate-300'
+                        }`}
                       />
-                    ) : (
-                      otherPartyDisplayName.charAt(0)
-                    )}
-                  </div>
-                  {isOtherPartyVerified && (
-                    <span
-                      title="حساب موثّق في مِهرة"
-                      className="absolute -bottom-1 -left-1 w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center ring-2 ring-white"
-                    >
-                      <BadgeCheck size={14} />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs sm:text-sm font-bold text-slate-800">
+                          {log.title}
+                          {cleanLogDesc ? ` — ${cleanLogDesc}` : ''}
+                        </p>
+                        <span className="text-[11px] text-slate-400 font-mono mt-0.5 block" dir="ltr">
+                          {new Date(log.created_at).toLocaleTimeString('ar-YE', { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                <div className="flex items-start gap-3.5">
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full mt-1.5 shrink-0 ${
+                      reversedLogs.length === 0 ? 'bg-[#0D9488] ring-4 ring-teal-500/15' : 'bg-slate-300'
+                    }`}
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-slate-800">
+                      تم إنشاء الطلب وحجز المبلغ عبر محفظة مِهرة.
+                    </p>
+                    <span className="text-[11px] text-slate-400 font-mono mt-0.5 block" dir="ltr">
+                      {createdTimeStr}
                     </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ================================================================
+              العمود الأيسر (1/3): ملخص التكلفة والفاتورة + بطاقة صاحب الطلب
+             ================================================================ */}
+          <div className="space-y-6">
+            <div className="bg-white rounded-3xl border border-slate-200/85 p-6 shadow-xs space-y-5">
+              <h2 className="text-lg font-black text-slate-900">ملخص التكلفة والفاتورة</h2>
+
+              <div className="rounded-2xl bg-slate-50/90 border border-slate-200/70 p-5 space-y-4">
+                <div className="space-y-3 text-xs">
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>قيمة الخدمة / الشفت</span>
+                    <span className="font-bold text-slate-900">{formatYER(baseServiceAmount)} ر.ي</span>
+                  </div>
+
+                  {isClient && platformFeeAmount > 0 && (
+                    <div className="flex items-center justify-between text-slate-600">
+                      <span>رسوم الخدمة والضمان</span>
+                      <span className="font-bold text-slate-900">{formatYER(platformFeeAmount)} ر.ي</span>
+                    </div>
                   )}
                 </div>
 
-                <div>
-                  <div className="flex flex-wrap items-center gap-2 mb-1">
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100/80 text-emerald-800 text-[11px] font-bold">
-                      {isClient ? 'مقدم الخدمة' : 'صاحب الطلب'}
+                <div className="pt-3.5 border-t border-slate-200/80 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-sm font-black text-slate-900 block">
+                      {isClient ? 'الإجمالي المدفوع' : 'صافي المبلغ لك'}
                     </span>
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-600">
-                      <MapPin size={12} className="text-emerald-600" />
-                      {otherPartyRecord?.city || listingRecord?.city || DEFAULT_CITY}
+                    <span className="text-[11px] text-slate-400 block mt-0.5">
+                      {isCompleted ? 'تم تحويل المبلغ لمقدم الخدمة' : 'محفوظ في ضمان مِهرة حتى التسليم'}
                     </span>
                   </div>
-
-                  <h3 className="text-base sm:text-lg font-black text-slate-900">
-                    {otherPartyDisplayName}
-                  </h3>
-
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    {Number(otherPartyRecord?.experience_years || 0) > 0
-                      ? `خبرة ${otherPartyRecord?.experience_years} سنوات • حساب مسجل في مِهرة`
-                      : isClient
-                      ? 'مقدم خدمة معتمد في منصة مِهرة'
-                      : 'صاحب طلب مسجل في منصة مِهرة'}
-                  </p>
+                  <span className="text-xl font-black text-slate-900 shrink-0">
+                    {formatYER(isClient ? order.customer_total : order.provider_net)} ر.ي
+                  </span>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-2.5 self-end sm:self-center">
-                <button
-                  type="button"
-                  onClick={handleContact}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#0F292E] hover:bg-slate-800 text-white text-xs font-bold transition-colors shadow-xs"
-                >
-                  <MessageSquare size={15} className="text-emerald-400" />
-                  <span>مراسلة</span>
-                </button>
-
-                <Link
-                  to={`/listing/${order.listing_id}`}
-                  title="عرض تفاصيل الخدمة"
-                  className="w-10 h-10 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 flex items-center justify-center transition-colors shadow-2xs"
-                >
-                  <User size={16} />
-                </Link>
-              </div>
-            </div>
-          </div>
-
-          {/* ==============================================================
-              بطاقة سجل تحديثات الطلب
-             ============================================================== */}
-          <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-sm">
-            <h2 className="text-base sm:text-lg font-black text-slate-900 mb-5">
-              سجل تحديثات الطلب
-            </h2>
-
-            <div className="rounded-2xl border border-slate-200/80 p-5 space-y-5">
-              {reversedLogs.map((log, index) => {
-                const cleanLogDesc = log.description
-                  ? parseDeliveryNote(log.description).cleanNote
-                  : '';
-                return (
-                  <div key={log.id} className="flex items-start gap-3.5">
-                    <span
-                      className={`w-2.5 h-2.5 rounded-full mt-1.5 shrink-0 ${
-                        index === 0 ? 'bg-emerald-600 ring-4 ring-emerald-500/15' : 'bg-slate-300'
-                      }`}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs sm:text-sm font-bold text-slate-800">
-                        {log.title}
-                        {cleanLogDesc ? ` — ${cleanLogDesc}` : ''}
+                <div className="rounded-xl bg-teal-50/80 border border-teal-200/90 p-3.5 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-teal-100 text-[#0D9488] flex items-center justify-center shrink-0">
+                      <Shield size={16} />
+                    </div>
+                    <div>
+                      <p className="text-xs font-black text-teal-950">
+                        {isPendingPayment ? 'بانتظار الدفع عبر المحفظة' : 'مدفوع بالكامل عبر محفظة مِهرة'}
                       </p>
-                      <span className="text-[11px] text-slate-400 font-mono mt-0.5 block" dir="ltr">
-                        {new Date(log.created_at).toLocaleTimeString('ar-YE', { hour: '2-digit', minute: '2-digit' })}
-                      </span>
+                      <p className="text-[10px] text-teal-700 font-mono" dir="ltr">
+                        رقم العملية: {paymentRefCode}
+                      </p>
                     </div>
                   </div>
-                );
-              })}
-
-              <div className="flex items-start gap-3.5">
-                <span
-                  className={`w-2.5 h-2.5 rounded-full mt-1.5 shrink-0 ${
-                    reversedLogs.length === 0 ? 'bg-emerald-600 ring-4 ring-emerald-500/15' : 'bg-slate-300'
-                  }`}
-                />
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs sm:text-sm font-bold text-slate-800">
-                    تم إنشاء الطلب وحجز المبلغ عبر محفظة مِهرة.
-                  </p>
-                  <span className="text-[11px] text-slate-400 font-mono mt-0.5 block" dir="ltr">
-                    {createdTimeStr}
+                  <span
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
+                      isPendingPayment
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-teal-100 text-teal-900'
+                    }`}
+                  >
+                    {isPendingPayment ? 'معلّق' : 'مؤكد'}
                   </span>
+                </div>
+
+                <div className="space-y-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowInvoiceModal(true)}
+                    className="w-full py-3 px-4 rounded-xl bg-[#312E81] hover:bg-[#3730A3] text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
+                  >
+                    <FileText size={15} className="text-teal-300" />
+                    <span>عرض وطباعة الفاتورة</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadPdf}
+                    className="w-full py-3 px-4 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <Download size={15} className="text-slate-500" />
+                    <span>تحميل الإيصال كملف PDF</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-slate-50/70 border border-slate-200/80 p-4 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400 font-bold">صاحب الطلب</span>
+                  <span className="font-black text-slate-800">{clientDisplayName}</span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400 font-bold">مقدم الخدمة</span>
+                  <span className="font-bold text-slate-700">{providerDisplayName}</span>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        {/* ================================================================
-            العمود الأيسر (1/3): ملخص التكلفة والفاتورة + بطاقة صاحب الطلب
-           ================================================================ */}
-        <div className="space-y-6">
-          <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-sm space-y-5">
-            <h2 className="text-lg font-black text-slate-900">ملخص التكلفة والفاتورة</h2>
-
-            <div className="rounded-2xl bg-slate-50/90 border border-slate-200/70 p-5 space-y-4">
-              <div className="space-y-3 text-xs">
-                <div className="flex items-center justify-between text-slate-600">
-                  <span>قيمة الخدمة / الشفت</span>
-                  <span className="font-bold text-slate-900">{formatYER(baseServiceAmount)} ر.ي</span>
-                </div>
-
-                {isClient && platformFeeAmount > 0 && (
-                  <div className="flex items-center justify-between text-slate-600">
-                    <span>رسوم الخدمة والضمان</span>
-                    <span className="font-bold text-slate-900">{formatYER(platformFeeAmount)} ر.ي</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="pt-3.5 border-t border-slate-200/80 flex items-center justify-between gap-2">
-                <div>
-                  <span className="text-sm font-black text-slate-900 block">
-                    {isClient ? 'الإجمالي المدفوع' : 'صافي المبلغ لك'}
-                  </span>
-                  <span className="text-[11px] text-slate-400 block mt-0.5">
-                    {isCompleted ? 'تم تحويل المبلغ لمقدم الخدمة' : 'محفوظ في ضمان مِهرة حتى التسليم'}
-                  </span>
-                </div>
-                <span className="text-xl font-black text-slate-900 shrink-0">
-                  {formatYER(isClient ? order.customer_total : order.provider_net)} ر.ي
-                </span>
-              </div>
-
-              <div className="rounded-xl bg-emerald-50/80 border border-emerald-200/90 p-3.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                    <Shield size={16} />
-                  </div>
-                  <div>
-                    <p className="text-xs font-black text-emerald-900">
-                      {isPendingPayment ? 'بانتظار الدفع عبر المحفظة' : 'مدفوع بالكامل عبر محفظة مِهرة'}
-                    </p>
-                    <p className="text-[10px] text-emerald-700 font-mono" dir="ltr">
-                      رقم العملية: {paymentRefCode}
-                    </p>
-                  </div>
-                </div>
-                <span
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
-                    isPendingPayment
-                      ? 'bg-amber-100 text-amber-800'
-                      : 'bg-emerald-100 text-emerald-800'
-                  }`}
-                >
-                  {isPendingPayment ? 'معلّق' : 'مؤكد'}
-                </span>
-              </div>
-
-              <div className="space-y-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowInvoiceModal(true)}
-                  className="w-full py-3 px-4 rounded-xl bg-[#0F292E] hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
-                >
-                  <FileText size={15} className="text-emerald-400" />
-                  <span>عرض وطباعة الفاتورة</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleDownloadPdf}
-                  className="w-full py-3 px-4 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
-                >
-                  <Download size={15} className="text-slate-500" />
-                  <span>تحميل الإيصال كملف PDF</span>
-                </button>
-              </div>
+        {/* =================================================================
+4. شريط مركز مساعدة مِهرة بعرض الصفحة الكامل + واتساب الدعم الفني
+           ================================================================= */}
+        <section className="bg-white rounded-3xl border border-slate-200/85 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-teal-50 border border-teal-200/70 text-[#0D9488] flex items-center justify-center shrink-0">
+              <Headphones size={22} />
             </div>
-
-            <div className="rounded-2xl bg-slate-50/70 border border-slate-200/80 p-4 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-400 font-bold">صاحب الطلب</span>
-                <span className="font-black text-slate-800">{clientDisplayName}</span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-400 font-bold">مقدم الخدمة</span>
-                <span className="font-bold text-slate-700">{providerDisplayName}</span>
-              </div>
+            <div>
+              <h3 className="text-sm sm:text-base font-black text-slate-900">مركز مساعدة مِهرة</h3>
+              <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                هل لديك استفسار حول سير العمل أو مشكلة في الطلب؟ فريق ضمان الجودة جاهز لمساعدتك عبر واتساب.
+              </p>
             </div>
           </div>
-        </div>
-      </div>
 
-      {/* =================================================================
-          4. شريط مركز مساعدة مِهرة بعرض الصفحة الكامل + واتساب الدعم الفني
-         ================================================================= */}
-      <section className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200/70 text-emerald-700 flex items-center justify-center shrink-0">
-            <Headphones size={22} />
-          </div>
-          <div>
-            <h3 className="text-sm sm:text-base font-black text-slate-900">مركز مساعدة مِهرة</h3>
-            <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-              هل لديك استفسار حول سير العمل أو مشكلة في الطلب؟ فريق ضمان الجودة جاهز لمساعدتك عبر واتساب.
-            </p>
-          </div>
-        </div>
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+            {(isInProgress || isAwaitingConfirmation) && !isDisputed && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActionError(null);
+                  setDisputeReason('مشكلة أو خلاف حول تنفيذ الطلب');
+                  setShowDisputeModal(true);
+                }}
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-error-50 hover:bg-error-100 text-error-700 text-xs font-bold transition-colors shrink-0"
+              >
+                <ShieldAlert size={15} />
+                <span>فتح نزاع</span>
+              </button>
+            )}
 
-        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-          {(isInProgress || isAwaitingConfirmation) && !isDisputed && (
-            <button
-              type="button"
-              onClick={() => {
-                setActionError(null);
-                setDisputeReason('مشكلة أو خلاف حول تنفيذ الطلب');
-                setShowDisputeModal(true);
-              }}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-error-50 hover:bg-error-100 text-error-700 text-xs font-bold transition-colors shrink-0"
+            <a
+              href={`https://wa.me/967781919119?text=${encodeURIComponent(
+                `مرحباً فريق دعم مِهرة، أحتاج إلى مساعدة بخصوص الطلب رقم ${formattedOrderCode}`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#0D9488] hover:bg-teal-700 text-white text-xs font-bold transition-colors shrink-0 shadow-2xs"
             >
-              <ShieldAlert size={15} />
-              <span>فتح نزاع</span>
-            </button>
-          )}
-
-          <a
-            href={`https://wa.me/967781919119?text=${encodeURIComponent(
-              `مرحباً فريق دعم مِهرة، أحتاج إلى مساعدة بخصوص الطلب رقم ${formattedOrderCode}`
-            )}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors shrink-0 shadow-2xs"
-          >
-            <span>تواصل مع الدعم الفني</span>
-            <ArrowLeft size={15} />
-          </a>
-        </div>
-      </section>
+              <span>تواصل مع الدعم الفني</span>
+              <ArrowLeft size={15} />
+            </a>
+          </div>
+        </section>
+      </div>
 
       {/* =================================================================
           نافذة معاينة صورة التسليم بالحجم الكامل (Lightbox)
@@ -1644,7 +1803,7 @@ export default function OrderDetailPage() {
           >
             <div className="flex items-start justify-between border-b border-slate-100 pb-5">
               <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-[#0F292E] text-emerald-400 flex items-center justify-center font-black text-xl">
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#312E81] to-[#0D9488] text-white flex items-center justify-center font-black text-xl">
                   م
                 </div>
                 <div>
@@ -1667,7 +1826,7 @@ export default function OrderDetailPage() {
               <div className="sm:text-left">
                 <span className="text-slate-400 font-bold block mb-0.5">طريقة الدفع:</span>
                 <span className="font-black text-slate-900 block">محفظة مِهرة ({paymentRefCode})</span>
-                <span className={`font-bold ${isPendingPayment ? 'text-amber-600' : 'text-emerald-600'}`}>
+                <span className={`font-bold ${isPendingPayment ? 'text-amber-600' : 'text-[#0D9488]'}`}>
                   {isPendingPayment ? 'بانتظار الدفع' : 'مدفوع ومؤمّن'}
                 </span>
               </div>
@@ -1699,7 +1858,7 @@ export default function OrderDetailPage() {
                   <td className="py-3 text-slate-900">
                     {isClient ? 'الإجمالي المدفوع' : 'صافي المبلغ'}
                   </td>
-                  <td className="py-3 text-left text-[#0F292E]">
+                  <td className="py-3 text-left text-[#312E81]">
                     {formatYER(isClient ? order.customer_total : order.provider_net)} ر.ي
                   </td>
                 </tr>
@@ -1717,9 +1876,9 @@ export default function OrderDetailPage() {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0F292E] text-white text-xs font-bold hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#312E81] text-white text-xs font-bold hover:bg-[#3730A3]"
               >
-                <Printer size={14} className="text-emerald-400" />
+                <Printer size={14} className="text-teal-300" />
                 <span>طباعة / حفظ PDF</span>
               </button>
             </div>
@@ -1731,15 +1890,14 @@ export default function OrderDetailPage() {
       {showClientConfirmModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => !actionLoading && setShowClientConfirmModal(false)}>
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl animate-scale-up text-center" onClick={(e) => e.stopPropagation()}>
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 mb-4">
-              <CheckCircle2 size={32} className="text-emerald-600" />
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-teal-50 mb-4">
+              <CheckCircle2 size={32} className="text-[#0D9488]" />
             </div>
             <h3 className="text-xl font-black text-slate-800 mb-2">تأكيد الاستلام والإنجاز</h3>
             <p className="text-sm font-bold text-slate-600 mb-5 leading-relaxed">
               هل تم إنجاز الشفت أو الخدمة المطلوبة؟ بتأكيدك سيتم تحويل المبلغ لمحفظة مقدم الخدمة.
             </p>
 
-            {/* معاينة سريعة لصور التسليم إن وجدت */}
             {signedDeliveryUrls.length > 0 && (
               <div className="mb-5 rounded-2xl bg-slate-50 border border-slate-200/80 p-3 text-right">
                 <span className="text-[11px] font-bold text-slate-500 block mb-2">
@@ -1771,7 +1929,7 @@ export default function OrderDetailPage() {
                   handleConfirmCompletion();
                 }}
                 disabled={actionLoading}
-                className="btn-primary w-full !bg-emerald-600 hover:!bg-emerald-700 !h-12 !text-sm"
+                className="btn-primary w-full !bg-[#0D9488] hover:!bg-teal-700 !h-12 !text-sm"
               >
                 {actionLoading ? <Loader2 size={18} className="animate-spin" /> : 'نعم، تم الإنجاز بنجاح'}
               </button>
@@ -1810,7 +1968,7 @@ export default function OrderDetailPage() {
                   onChange={(e) => setDeliverNote(e.target.value)}
                   placeholder="اكتب ملاحظاتك حول إتمام الشفت أو الخدمة..."
                   rows={3}
-                  className="w-full rounded-2xl border border-slate-200 p-3 text-xs focus:ring-2 focus:ring-[#0F292E] outline-none resize-none"
+                  className="w-full rounded-2xl border border-slate-200 p-3 text-xs focus:ring-2 focus:ring-[#312E81] outline-none resize-none"
                 />
               </div>
 
@@ -1844,8 +2002,8 @@ export default function OrderDetailPage() {
                 )}
 
                 {deliveryFiles.length < 5 && (
-                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 p-4 text-center hover:border-emerald-400 hover:bg-emerald-50/30 transition-colors">
-                    <ImagePlus size={22} className="text-emerald-600 mb-1" />
+                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 p-4 text-center hover:border-[#0D9488] hover:bg-teal-50/30 transition-colors">
+                    <ImagePlus size={22} className="text-[#0D9488] mb-1" />
                     <span className="text-xs font-bold text-slate-700">اضغط لإرفاق صور العمل المنجز</span>
                     <span className="text-[11px] text-slate-400 mt-0.5">JPG, PNG, WebP (بحد أقصى 5MB للصورة)</span>
                     <input
@@ -1866,7 +2024,7 @@ export default function OrderDetailPage() {
               <button type="button" onClick={closeDeliverModal} disabled={actionLoading} className="btn-ghost flex-1 !bg-slate-100">
                 إلغاء
               </button>
-              <button type="button" onClick={handleDeliverOrder} disabled={actionLoading} className="btn-primary flex-1 !bg-emerald-600 hover:!bg-emerald-700">
+              <button type="button" onClick={handleDeliverOrder} disabled={actionLoading} className="btn-primary flex-1 !bg-[#0D9488] hover:!bg-teal-700">
                 {actionLoading ? <Loader2 size={16} className="animate-spin" /> : 'تأكيد التسليم'}
               </button>
             </div>
@@ -1896,7 +2054,7 @@ export default function OrderDetailPage() {
                   value={disputeReason}
                   onChange={(e) => setDisputeReason(e.target.value)}
                   placeholder="مثال: عدم الالتزام بمواعيد الشفت"
-                  className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-xs focus:ring-2 focus:ring-[#0F292E] outline-none"
+                  className="w-full rounded-2xl border border-slate-200 px-3 py-2.5 text-xs focus:ring-2 focus:ring-[#312E81] outline-none"
                 />
               </div>
 
@@ -1906,7 +2064,7 @@ export default function OrderDetailPage() {
                   value={disputeDetails}
                   onChange={(e) => setDisputeDetails(e.target.value)}
                   placeholder="اشرح المشكلة بالتفصيل لمساعدة إدارة مِهرة في حلها..."
-                  className="w-full rounded-2xl border border-slate-200 p-3 text-xs focus:ring-2 focus:ring-[#0F292E] outline-none h-28 resize-none"
+                  className="w-full rounded-2xl border border-slate-200 p-3 text-xs focus:ring-2 focus:ring-[#312E81] outline-none h-28 resize-none"
                 />
               </div>
 
@@ -1915,7 +2073,7 @@ export default function OrderDetailPage() {
                   إرفاق صورة توضيحية (اختياري - بحد أقصى 5MB)
                 </label>
                 {!evidencePreview ? (
-                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 p-4 text-center hover:border-emerald-400 hover:bg-emerald-50/30 transition-colors">
+                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 p-4 text-center hover:border-[#0D9488] hover:bg-teal-50/30 transition-colors">
                     <ImagePlus size={22} className="text-slate-400 mb-1" />
                     <span className="text-xs font-bold text-slate-600">اضغط لاختيار صورة من جهازك</span>
                     <input

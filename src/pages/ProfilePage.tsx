@@ -783,7 +783,7 @@ export default function ProfilePage() {
   if (loading) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
-        <Loader2 size={32} className="animate-spin text-primary-600" />
+        <Loader2 size={32} className="animate-spin text-[#312E81]" />
       </div>
     );
   }
@@ -820,7 +820,7 @@ export default function ProfilePage() {
         <div>
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base md:text-lg font-bold text-slate-800">الشفتات المنشورة والمتقدمون</h2>
-            <Link to="/post-job" className="btn-primary !px-3.5 !py-2 !text-xs md:!text-sm">
+            <Link to="/post-job" className="btn-primary !bg-[#312E81] hover:!bg-[#3730A3] !px-3.5 !py-2 !text-xs md:!text-sm">
               <Plus size={16} />
               طلب شفت جديد
             </Link>
@@ -831,7 +831,7 @@ export default function ProfilePage() {
               <Briefcase size={34} className="mx-auto text-slate-300 mb-3" />
               <p className="text-slate-500 font-bold mb-1">لم تنشر أي طلب شفت بعد</p>
               <p className="text-xs text-slate-400 mb-4">انشر احتياج مطعمك أو الكافيه في {DEFAULT_CITY} (باريستا، كاشير، طباخ، نادل) واستقبل المتقدمين فوراً.</p>
-              <Link to="/post-job" className="btn-primary">
+              <Link to="/post-job" className="btn-primary !bg-[#312E81] hover:!bg-[#3730A3]">
                 <Plus size={18} />
                 انشر أول شفت
               </Link>
@@ -846,10 +846,10 @@ export default function ProfilePage() {
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <h3 className="text-sm md:text-base font-black text-slate-800">{job.title}</h3>
-                          <span className={`badge ${job.status === 'published' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-200 text-slate-600'}`}>
+                          <span className={`badge ${job.status === 'published' ? 'bg-teal-50 text-[#0D9488]' : 'bg-slate-200 text-slate-600'}`}>
                             {job.status === 'published' ? 'نشط' : 'مغلق'}
                           </span>
-                          <span className="badge bg-amber-50 text-amber-800">
+                          <span className="badge bg-[#EEF2FF] text-[#312E81]">
                             {JOB_TYPE_LABELS[job.job_type] || job.job_type}
                           </span>
                         </div>
@@ -867,7 +867,7 @@ export default function ProfilePage() {
                               list: job.applications || [],
                             })
                           }
-                          className="btn-primary !px-3.5 !py-2 !text-xs"
+                          className="btn-primary !bg-[#312E81] hover:!bg-[#3730A3] !px-3.5 !py-2 !text-xs"
                         >
                           <Users size={15} />
                           المتقدمون ({appsCount})
@@ -899,7 +899,7 @@ export default function ProfilePage() {
         <div>
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base md:text-lg font-bold text-slate-800">طلبات الشفتات التي قدّمت عليها</h2>
-            <Link to="/jobs" className="btn-primary !px-3.5 !py-2 !text-xs md:!text-sm">
+            <Link to="/jobs" className="btn-primary !bg-[#312E81] hover:!bg-[#3730A3] !px-3.5 !py-2 !text-xs md:!text-sm">
               <Briefcase size={16} />
               تصفح الشفتات
             </Link>
@@ -909,7 +909,7 @@ export default function ProfilePage() {
             <div className="card p-8 md:p-10 text-center">
               <Briefcase size={34} className="mx-auto text-slate-300 mb-3" />
               <p className="text-slate-500 font-bold mb-4">لم تتقدم لأي شفت بعد</p>
-              <Link to="/jobs" className="btn-primary">
+              <Link to="/jobs" className="btn-primary !bg-[#312E81] hover:!bg-[#3730A3]">
                 استكشف الشفتات المتاحة في {DEFAULT_CITY}
               </Link>
             </div>
@@ -926,10 +926,10 @@ export default function ProfilePage() {
                   <span
                     className={`badge shrink-0 ${
                       app.status === 'accepted'
-                        ? 'bg-emerald-100 text-emerald-700'
+                        ? 'bg-teal-100 text-teal-800'
                         : app.status === 'rejected'
                         ? 'bg-error-100 text-error-700'
-                        : 'bg-amber-100 text-amber-800'
+                        : 'bg-[#EEF2FF] text-[#312E81]'
                     }`}
                   >
                     {app.status === 'accepted'
@@ -958,12 +958,12 @@ export default function ProfilePage() {
           <button
             type="button"
             onClick={handleOpenExperienceForm}
-            className="btn-ghost !bg-amber-50 !text-amber-800 hover:!bg-amber-100 !px-3 !py-2 !text-xs font-bold"
+            className="btn-ghost !bg-teal-50 !text-[#0D9488] hover:!bg-teal-100 !px-3 !py-2 !text-xs font-bold"
           >
             <UserCheck size={15} />
             تعديل خبرتي للشفتات
           </button>
-          <Link to="/add-skill" className="btn-primary !px-3.5 !py-2 !text-xs md:!text-sm">
+          <Link to="/add-skill" className="btn-primary !bg-[#312E81] hover:!bg-[#3730A3] !px-3.5 !py-2 !text-xs md:!text-sm">
             <Plus size={16} />
             نشر خدمة جديدة
           </Link>
@@ -974,7 +974,7 @@ export default function ProfilePage() {
           <p className="text-slate-500 font-bold mb-1">لم تنشر أي خدمة مستقلة بعد</p>
           <p className="text-xs text-slate-400 mb-4">انشر خدمة بسعر محدد ليطلبها العملاء مباشرة، أو أضف خبرتك للعمل بالشفتات.</p>
           <div className="flex items-center justify-center gap-2.5 flex-wrap">
-            <Link to="/add-skill" className="btn-primary">
+            <Link to="/add-skill" className="btn-primary !bg-[#312E81] hover:!bg-[#3730A3]">
               <Plus size={18} />
               نشر خدمة جديدة
             </Link>
@@ -994,7 +994,7 @@ export default function ProfilePage() {
               <div className="relative">
                 <ListingCard listing={l} />
                 {l.status === 'pending' && (
-                  <span className="absolute top-2 right-2 z-10 badge bg-accent-100 text-accent-700 shadow-sm">
+                  <span className="absolute top-2 right-2 z-10 badge bg-amber-100 text-amber-800 shadow-sm">
                     بانتظار المراجعة
                   </span>
                 )}
@@ -1030,7 +1030,7 @@ export default function ProfilePage() {
                   onClick={() => openEditListing(l)}
                   className={`flex-1 flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
                     l.status === 'rejected'
-                      ? 'bg-primary-600 text-white hover:bg-primary-700'
+                      ? 'bg-[#312E81] text-white hover:bg-[#3730A3]'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                   }`}
                 >
@@ -1068,7 +1068,7 @@ export default function ProfilePage() {
         <h2 className="text-base md:text-lg font-bold text-slate-800">طلباتي</h2>
         <Link
           to="/orders"
-          className="text-xs font-bold text-primary-700 bg-primary-50 hover:bg-primary-100 px-3 py-1.5 rounded-full transition-colors"
+          className="text-xs font-bold text-[#312E81] bg-[#EEF2FF] hover:bg-indigo-100 px-3 py-1.5 rounded-full transition-colors"
         >
           عرض جميع الطلبات ←
         </Link>
@@ -1085,8 +1085,8 @@ export default function ProfilePage() {
         <div className="space-y-3">
           {myOrders.map((order) => (
             <Link key={order.id} to={`/orders/${order.id}`} className="card p-4 flex items-center gap-3 card-hover">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary-50 shrink-0">
-                <ClipboardList size={20} className="text-primary-600" />
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#EEF2FF] shrink-0">
+                <ClipboardList size={20} className="text-[#312E81]" />
               </div>
               <div className="flex-1 min-w-0">
                 <p className="font-bold text-slate-800 truncate text-sm md:text-base">{order.listing?.service_name}</p>
@@ -1095,9 +1095,9 @@ export default function ProfilePage() {
                 </p>
               </div>
               <span className={`badge shrink-0 ${
-                order.status === 'new' ? 'bg-blue-100 text-blue-700' :
-                order.status === 'in_progress' ? 'bg-accent-100 text-accent-700' :
-                order.status === 'completed' ? 'bg-success-100 text-success-700' :
+                order.status === 'new' ? 'bg-[#EEF2FF] text-[#312E81]' :
+                order.status === 'in_progress' ? 'bg-amber-100 text-amber-800' :
+                order.status === 'completed' ? 'bg-teal-100 text-teal-800' :
                 'bg-error-100 text-error-700'
               }`}>
                 {order.status === 'new' ? 'جديد' : order.status === 'in_progress' ? 'قيد التنفيذ' : order.status === 'completed' ? 'مكتمل' : 'ملغي'}
@@ -1115,7 +1115,7 @@ export default function ProfilePage() {
         <h2 className="text-base md:text-lg font-bold text-slate-800">سجل العمليات المالية</h2>
         <Link
           to="/wallet"
-          className="text-xs font-bold text-primary-700 bg-primary-50 hover:bg-primary-100 px-3 py-1.5 rounded-full transition-colors"
+          className="text-xs font-bold text-[#312E81] bg-[#EEF2FF] hover:bg-indigo-100 px-3 py-1.5 rounded-full transition-colors"
         >
           فتح المحفظة الكاملة ←
         </Link>
@@ -1134,7 +1134,7 @@ export default function ProfilePage() {
               return (
                 <div key={tx.id} className="p-3.5 md:p-4 flex items-center justify-between gap-2 hover:bg-slate-50 transition-colors">
                   <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
-                    <div className={`flex h-9 w-9 md:h-10 md:w-10 shrink-0 items-center justify-center rounded-xl ${isPositive ? 'bg-emerald-100 text-emerald-600' : 'bg-rose-100 text-rose-600'}`}>
+                    <div className={`flex h-9 w-9 md:h-10 md:w-10 shrink-0 items-center justify-center rounded-xl ${isPositive ? 'bg-teal-100 text-[#0D9488]' : 'bg-rose-100 text-rose-600'}`}>
                       <ArrowRightLeft size={17} />
                     </div>
                     <div className="min-w-0">
@@ -1143,10 +1143,10 @@ export default function ProfilePage() {
                     </div>
                   </div>
                   <div className="text-left shrink-0">
-                    <p className={`font-black text-xs md:text-base ${isPositive ? 'text-emerald-600' : 'text-slate-800'}`} dir="ltr">
+                    <p className={`font-black text-xs md:text-base ${isPositive ? 'text-[#0D9488]' : 'text-slate-800'}`} dir="ltr">
                       {isPositive ? '+' : '-'}{formatYER(Number(tx.amount))} ر.ي
                     </p>
-                    <p className={`text-[11px] md:text-xs mt-0.5 ${isDone ? 'text-emerald-600' : tx.status === 'pending' ? 'text-accent-600' : 'text-rose-600'}`}>
+                    <p className={`text-[11px] md:text-xs mt-0.5 ${isDone ? 'text-[#0D9488]' : tx.status === 'pending' ? 'text-amber-600' : 'text-rose-600'}`}>
                       {isDone ? 'مكتمل' : tx.status === 'pending' ? 'بانتظار التأكيد' : 'مرفوض'}
                     </p>
                   </div>
@@ -1191,10 +1191,10 @@ export default function ProfilePage() {
     <div className="space-y-5 md:space-y-6">
       {/* قسم توثيق الهوية الشخصية للأفراد */}
       {!isBusiness && (
-        <div className="card p-4 md:p-6 border-2 border-blue-100">
+        <div className="card p-4 md:p-6 border-2 border-indigo-100">
           <div className="flex items-center justify-between gap-2 mb-3">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEF2FF] text-[#312E81]">
                 <IdCard size={22} />
               </div>
               <div>
@@ -1203,7 +1203,7 @@ export default function ProfilePage() {
               </div>
             </div>
             {isVerified ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-3 py-1 text-xs font-bold text-blue-700 shrink-0">
+              <span className="inline-flex items-center gap-1 rounded-full bg-teal-100 px-3 py-1 text-xs font-bold text-teal-800 shrink-0">
                 <ShieldCheck size={15} /> حساب موثق
               </span>
             ) : verificationStatus === 'pending' ? (
@@ -1212,8 +1212,8 @@ export default function ProfilePage() {
           </div>
 
           {isVerified ? (
-            <div className="rounded-xl bg-blue-50 p-4 text-sm text-blue-800 flex items-center gap-2">
-              <ShieldCheck size={20} className="text-blue-600 shrink-0" />
+            <div className="rounded-xl bg-teal-50 p-4 text-sm text-teal-900 flex items-center gap-2">
+              <ShieldCheck size={20} className="text-[#0D9488] shrink-0" />
               <span>تم التحقق من هويتك وتفعيل شارة <strong>(موثق)</strong> بجانب اسمك في جميع نتائج البحث.</span>
             </div>
           ) : (
@@ -1276,7 +1276,7 @@ export default function ProfilePage() {
                 type="button"
                 onClick={handleUploadIdentityDocuments}
                 disabled={uploadingId || !frontFile || !backFile}
-                className="btn-primary w-full disabled:opacity-50"
+                className="btn-primary !bg-[#312E81] hover:!bg-[#3730A3] w-full disabled:opacity-50"
               >
                 {uploadingId ? (
                   <span className="flex items-center justify-center gap-2">
@@ -1305,7 +1305,7 @@ export default function ProfilePage() {
             {editAvatar ? (
               <img src={editAvatar} alt="avatar" className="h-16 w-16 md:h-20 md:w-20 rounded-2xl bg-slate-50 object-cover p-1" />
             ) : (
-              <div className="flex h-16 w-16 md:h-20 md:w-20 items-center justify-center rounded-2xl bg-primary-100 text-2xl font-bold text-primary-700">
+              <div className="flex h-16 w-16 md:h-20 md:w-20 items-center justify-center rounded-2xl bg-[#EEF2FF] text-2xl font-bold text-[#312E81]">
                 {displayName.charAt(0) || '?'}
               </div>
             )}
@@ -1399,10 +1399,10 @@ export default function ProfilePage() {
           {!isBusiness && (
             <div
               ref={isDesktop ? desktopExperienceRef : mobileExperienceRef}
-              className="rounded-2xl bg-amber-50/50 p-4 space-y-4 border-2 border-amber-200/80"
+              className="rounded-2xl bg-teal-50/40 p-4 space-y-4 border-2 border-teal-200/80"
             >
-              <div className="flex items-center gap-2 border-b border-amber-200/60 pb-2.5">
-                <Briefcase size={18} className="text-amber-600 shrink-0" />
+              <div className="flex items-center gap-2 border-b border-teal-200/60 pb-2.5">
+                <Briefcase size={18} className="text-[#0D9488] shrink-0" />
                 <div>
                   <h3 className="text-sm font-black text-slate-800">بطاقة الخبرة والعمل بالشفتات</h3>
                   <p className="text-[11px] text-slate-500">تُظهر هذه البيانات ملفك للمطاعم والكافيهات في صفحة «الموظفون المتاحون»</p>
@@ -1418,7 +1418,7 @@ export default function ProfilePage() {
                   type="button"
                   onClick={() => setIsAvailableNow(!isAvailableNow)}
                   className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                    isAvailableNow ? 'bg-emerald-600' : 'bg-slate-300'
+                    isAvailableNow ? 'bg-[#0D9488]' : 'bg-slate-300'
                   }`}
                 >
                   <span
@@ -1429,7 +1429,7 @@ export default function ProfilePage() {
                 </button>
               </div>
 
-              <div className="flex items-center justify-between gap-3 pt-2 border-t border-amber-200/50">
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-teal-200/50">
                 <div>
                   <p className="text-sm font-bold text-slate-800">إظهار ملفي في دليل الموظفين المتاحين</p>
                   <p className="text-xs text-slate-500">السماح للمنشآت بدعوتك للشفتات والعمل الجزئي</p>
@@ -1438,7 +1438,7 @@ export default function ProfilePage() {
                   type="button"
                   onClick={() => setOpenToWork(!openToWork)}
                   className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                    openToWork ? 'bg-primary-600' : 'bg-slate-300'
+                    openToWork ? 'bg-[#312E81]' : 'bg-slate-300'
                   }`}
                 >
                   <span
@@ -1464,7 +1464,7 @@ export default function ProfilePage() {
                           onClick={() => toggleDesiredRole(role)}
                           className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
                             selected
-                              ? 'bg-amber-500 text-white shadow-sm'
+                              ? 'bg-[#0D9488] text-white shadow-sm'
                               : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'
                           }`}
                         >
@@ -1490,7 +1490,7 @@ export default function ProfilePage() {
 
               <div>
                 <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-2">
-                  <Clock size={14} className="text-primary-600" />
+                  <Clock size={14} className="text-[#312E81]" />
                   أوقات / ورديات العمل المتاحة لديك:
                 </label>
                 <div className="flex flex-wrap gap-2">
@@ -1503,7 +1503,7 @@ export default function ProfilePage() {
                         onClick={() => toggleShift(shift.value)}
                         className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
                           selected
-                            ? 'bg-primary-600 text-white'
+                            ? 'bg-[#312E81] text-white'
                             : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'
                         }`}
                       >
@@ -1547,7 +1547,7 @@ export default function ProfilePage() {
             </div>
           )}
 
-          <button type="button" onClick={handleSaveProfile} disabled={savingProfile} className="btn-primary w-full">
+          <button type="button" onClick={handleSaveProfile} disabled={savingProfile} className="btn-primary !bg-[#312E81] hover:!bg-[#3730A3] w-full">
             {savingProfile ? (
               <span className="flex items-center gap-2">
                 <Loader2 size={18} className="animate-spin" />
@@ -1672,7 +1672,7 @@ export default function ProfilePage() {
         isDesktop
           ? 'w-full min-h-[212px] p-6 hover:-translate-y-0.5 transition-all duration-300'
           : 'snap-center shrink-0 w-[86%] min-h-[192px] p-5 transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]'
-      } relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#414998] via-primary-600 to-[#2d9dcc] text-white shadow-xl shadow-primary-900/20 flex flex-col justify-between cursor-pointer select-none group`}
+      } relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#3730A3] to-[#0D9488] text-white shadow-xl shadow-indigo-950/20 flex flex-col justify-between cursor-pointer select-none group`}
     >
       <div
         className="pointer-events-none absolute -bottom-10 -left-10 h-44 w-44 rounded-full border-[18px] border-white/10"
@@ -1755,14 +1755,14 @@ export default function ProfilePage() {
         isDesktop
           ? 'w-full min-h-[212px] p-6 hover:-translate-y-0.5 transition-all duration-300'
           : 'snap-center shrink-0 w-[86%] min-h-[192px] p-5 transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]'
-      } relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-800 via-[#31387a] to-[#414998] text-white shadow-xl shadow-slate-900/20 flex flex-col justify-between cursor-pointer select-none group`}
+      } relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-900 via-[#312E81] to-[#3730A3] text-white shadow-xl shadow-slate-900/20 flex flex-col justify-between cursor-pointer select-none group`}
     >
       <div
         className="pointer-events-none absolute -bottom-10 -left-10 h-44 w-44 rounded-full border-[18px] border-white/10"
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none absolute -top-12 -right-12 h-36 w-36 rounded-full bg-[#2d9dcc]/20 blur-2xl"
+        className="pointer-events-none absolute -top-12 -right-12 h-36 w-36 rounded-full bg-[#0D9488]/25 blur-2xl"
         aria-hidden="true"
       />
 
@@ -1785,7 +1785,7 @@ export default function ProfilePage() {
             </span>
             <div className="flex items-center gap-1.5 mt-0.5">
               <h2 className="text-base md:text-lg font-black text-white truncate">{displayName}</h2>
-              {isVerified && <ShieldCheck size={16} className="text-sky-300 shrink-0" />}
+              {isVerified && <ShieldCheck size={16} className="text-teal-300 shrink-0" />}
             </div>
           </div>
         </div>
@@ -1794,14 +1794,14 @@ export default function ProfilePage() {
           <span
             className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] md:text-xs font-bold backdrop-blur-md ${
               pExtra.is_available_now !== false
-                ? 'bg-emerald-400/20 text-emerald-200 border border-emerald-300/30'
+                ? 'bg-teal-400/20 text-teal-200 border border-teal-300/30'
                 : 'bg-white/10 text-white/70 border border-white/15'
             }`}
           >
             {pExtra.is_available_now !== false ? 'متاح الآن' : 'غير متاح'}
           </span>
         ) : (
-          <span className="shrink-0 rounded-full px-2.5 py-1 text-[10px] md:text-xs font-bold bg-amber-400/20 text-amber-200 border border-amber-300/30">
+          <span className="shrink-0 rounded-full px-2.5 py-1 text-[10px] md:text-xs font-bold bg-indigo-400/25 text-indigo-100 border border-indigo-300/30">
             منشأة
           </span>
         )}
@@ -1811,7 +1811,7 @@ export default function ProfilePage() {
         <div className="rounded-xl bg-white/10 px-3 py-2 backdrop-blur-sm min-w-0">
           <span className="text-[10px] text-white/65 block">الموقع</span>
           <span className="font-bold text-white truncate flex items-center gap-1 mt-0.5">
-            <MapPin size={12} className="text-sky-300 shrink-0" />
+            <MapPin size={12} className="text-teal-300 shrink-0" />
             <span className="truncate">
               {DEFAULT_CITY}{pExtra.district ? ` - ${pExtra.district}` : ''}
             </span>
@@ -1821,7 +1821,7 @@ export default function ProfilePage() {
         <div className="rounded-xl bg-white/10 px-3 py-2 backdrop-blur-sm min-w-0">
           <span className="text-[10px] text-white/65 block">رقم الجوال</span>
           <span className="font-bold text-white truncate flex items-center gap-1 mt-0.5" dir="ltr">
-            <Phone size={12} className="text-sky-300 shrink-0" />
+            <Phone size={12} className="text-teal-300 shrink-0" />
             <span className="truncate">{profile.phone || 'غير مضاف'}</span>
           </span>
         </div>
@@ -1870,8 +1870,8 @@ export default function ProfilePage() {
                     isDesktop ? 'h-10 w-10' : 'h-9 w-9'
                   } shrink-0 items-center justify-center rounded-xl transition-colors ${
                     isOpen
-                      ? 'bg-primary-600 text-white'
-                      : 'bg-primary-50 text-primary-700'
+                      ? 'bg-[#312E81] text-white'
+                      : 'bg-[#EEF2FF] text-[#312E81]'
                   }`}
                 >
                   <Icon size={isDesktop ? 20 : 18} />
@@ -1904,7 +1904,7 @@ export default function ProfilePage() {
                 <ChevronDown
                   size={19}
                   className={`text-slate-400 transition-transform duration-200 ${
-                    isOpen ? 'rotate-180 text-primary-600' : ''
+                    isOpen ? 'rotate-180 text-[#312E81]' : ''
                   }`}
                 />
               </div>
@@ -1928,7 +1928,7 @@ export default function ProfilePage() {
         } flex items-center justify-between gap-3 text-right transition-colors`}
       >
         <div className="flex items-center gap-3.5">
-          <div className={`flex ${isDesktop ? 'h-10 w-10' : 'h-9 w-9'} shrink-0 items-center justify-center rounded-xl bg-accent-50 text-accent-600`}>
+          <div className={`flex ${isDesktop ? 'h-10 w-10' : 'h-9 w-9'} shrink-0 items-center justify-center rounded-xl bg-teal-50 text-[#0D9488]`}>
             <Share2 size={isDesktop ? 20 : 18} />
           </div>
           <span className="text-sm md:text-base font-bold text-slate-800">
@@ -1996,7 +1996,7 @@ export default function ProfilePage() {
                   onClick={() => scrollToCard(idx)}
                   aria-label={label}
                   className={`h-1.5 rounded-full transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                    isActive ? 'w-6 bg-primary-600' : 'w-1.5 bg-slate-300'
+                    isActive ? 'w-6 bg-[#312E81]' : 'w-1.5 bg-slate-300'
                   }`}
                 />
               );
@@ -2053,7 +2053,7 @@ export default function ProfilePage() {
                       <div>
                         <div className="flex items-center gap-1.5">
                           <span className="font-black text-slate-800">{app.applicant?.full_name || 'متقدم'}</span>
-                          {app.applicant?.is_verified && <ShieldCheck size={15} className="text-blue-600" />}
+                          {app.applicant?.is_verified && <ShieldCheck size={15} className="text-[#0D9488]" />}
                         </div>
                         <p className="text-xs text-slate-500">
                           {app.applicant?.city || DEFAULT_CITY}{app.applicant?.district ? ` - ${app.applicant.district}` : ''}
@@ -2063,10 +2063,10 @@ export default function ProfilePage() {
                       <span
                         className={`badge ${
                           app.status === 'accepted'
-                            ? 'bg-emerald-100 text-emerald-700'
+                            ? 'bg-teal-100 text-teal-800'
                             : app.status === 'rejected'
                             ? 'bg-error-100 text-error-700'
-                            : 'bg-amber-100 text-amber-800'
+                            : 'bg-[#EEF2FF] text-[#312E81]'
                         }`}
                       >
                         {app.status === 'accepted' ? 'مقبول' : app.status === 'rejected' ? 'مرفوض' : 'جديد'}
@@ -2083,7 +2083,7 @@ export default function ProfilePage() {
                       <button
                         type="button"
                         onClick={() => handleUpdateApplicantStatus(app.id, 'accepted')}
-                        className="btn-primary flex-1 !py-2 !text-xs"
+                        className="btn-primary !bg-[#0D9488] hover:!bg-teal-700 flex-1 !py-2 !text-xs"
                       >
                         <UserCheck size={14} />
                         قبول
@@ -2264,7 +2264,7 @@ export default function ProfilePage() {
                 <button
                   type="submit"
                   disabled={savingListing}
-                  className="btn-primary flex-1"
+                  className="btn-primary !bg-[#312E81] hover:!bg-[#3730A3] flex-1"
                 >
                   {savingListing ? (
                     <span className="flex items-center justify-center gap-2">

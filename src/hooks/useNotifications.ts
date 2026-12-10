@@ -10,6 +10,11 @@ export function useNotifications() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [latestNotification, setLatestNotification] = useState<Notification | null>(null);
+
+  const clearLatestNotification = useCallback(() => {
+    setLatestNotification(null);
+  }, []);
 
   const loadNotifications = useCallback(async () => {
     if (!profileId) {
@@ -42,7 +47,7 @@ export function useNotifications() {
     loadNotifications();
   }, [loadNotifications]);
 
-  // اشتراك لحظي فوري (Realtime) بدلاً من تكرار الطلبات كل 15 ثانية
+  // اشتراك لحظي فوري (Realtime) مع إطلاق التنبيه المنبثق
   useEffect(() => {
     if (!profileId) return;
 
@@ -65,6 +70,27 @@ export function useNotifications() {
             });
             if (!newNotif.is_read) {
               setUnreadCount((prev) => prev + 1);
+              setLatestNotification(newNotif);
+
+              // تنبيه صوتي خفيف داخل المتصفح عند وصول طلب شركة أو تحديث حالة طلب
+              try {
+                const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+                if (AudioCtx) {
+                  const ctx = new AudioCtx();
+                  const osc = ctx.createOscillator();
+                  const gain = ctx.createGain();
+                  osc.type = 'sine';
+                  osc.frequency.setValueAtTime(880, ctx.currentTime);
+                  gain.gain.setValueAtTime(0.06, ctx.currentTime);
+                  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.25);
+                  osc.connect(gain);
+                  gain.connect(ctx.destination);
+                  osc.start();
+                  osc.stop(ctx.currentTime + 0.25);
+                }
+              } catch {
+                // تجاهل في حال حظر المتصفح للصوت التلقائي
+              }
             }
           } else if (payload.eventType === 'UPDATE') {
             const updated = payload.new as Notification;
@@ -124,6 +150,8 @@ export function useNotifications() {
     notifications,
     unreadCount,
     loading,
+    latestNotification,
+    clearLatestNotification,
     loadNotifications,
     markAsRead,
     markAllAsRead,

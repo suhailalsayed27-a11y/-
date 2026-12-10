@@ -15,9 +15,9 @@ const TYPE_ICON: Record<NotificationType, typeof Bell> = {
 };
 
 const TYPE_BG: Record<NotificationType, string> = {
-  message: 'bg-primary-100 text-primary-600',
-  order: 'bg-blue-100 text-blue-600',
-  order_update: 'bg-accent-100 text-accent-600',
+  message: 'bg-[#EEF2FF] text-[#312E81]',
+  order: 'bg-teal-50 text-[#0D9488]',
+  order_update: 'bg-amber-50 text-amber-600',
   admin_broadcast: 'bg-error-100 text-error-600',
   system: 'bg-slate-100 text-slate-500',
 };
@@ -111,13 +111,13 @@ export default function NotificationsPage() {
       <div className="mx-auto max-w-2xl px-4 py-6">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-100">
-              <Bell size={22} className="text-primary-600" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EEF2FF]">
+              <Bell size={22} className="text-[#312E81]" />
             </div>
             <div>
               <h1 className="text-xl font-black text-slate-800">الإشعارات</h1>
               {unreadCount > 0 && (
-                <p className="text-xs text-primary-600 font-bold">{unreadCount} غير مقروء</p>
+                <p className="text-xs text-[#0D9488] font-bold">{unreadCount} غير مقروء</p>
               )}
             </div>
           </div>
@@ -133,10 +133,10 @@ export default function NotificationsPage() {
         </div>
 
         {/* بطاقة تفعيل إشعارات الجهاز */}
-        <div className="card mb-6 p-4 border border-primary-100 bg-primary-50/40">
+        <div className="card mb-6 p-4 border border-indigo-100 bg-[#EEF2FF]/50">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-100 text-primary-600">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEF2FF] text-[#312E81]">
                 <BellRing size={20} />
               </div>
               <div>
@@ -155,8 +155,8 @@ export default function NotificationsPage() {
               disabled={enablingPush}
               className={`rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
                 pushStatus === 'granted'
-                  ? 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-                  : 'bg-primary-600 text-white hover:bg-primary-700'
+                  ? 'bg-teal-50 text-[#0D9488] border border-teal-200 hover:bg-teal-100'
+                  : 'bg-[#312E81] text-white hover:bg-[#3730A3]'
               } disabled:opacity-50`}
             >
               {enablingPush
@@ -192,7 +192,7 @@ export default function NotificationsPage() {
             <Bell size={48} className="mx-auto text-slate-200 mb-4" />
             <p className="text-slate-400 text-lg font-bold mb-1">لا توجد إشعارات</p>
             <p className="text-sm text-slate-400">ستظهر هنا إشعارات الرسائل والطلبات والإعلانات</p>
-            <Link to="/" className="btn-primary mt-4 inline-flex">
+            <Link to="/" className="btn-primary !bg-[#312E81] hover:!bg-[#3730A3] mt-4 inline-flex">
               العودة للرئيسية
             </Link>
           </div>
@@ -206,7 +206,7 @@ export default function NotificationsPage() {
                   key={notif.id}
                   onClick={() => handleClick(notif)}
                   className={`card group cursor-pointer p-4 transition-all hover:shadow-md ${
-                    !notif.is_read ? '!ring-primary-200 !bg-primary-50/30' : ''
+                    !notif.is_read ? '!ring-indigo-200 !bg-[#EEF2FF]/40' : ''
                   }`}
                 >
                   <div className="flex items-start gap-3">
@@ -219,7 +219,7 @@ export default function NotificationsPage() {
                           {notif.title}
                         </p>
                         {!notif.is_read && (
-                          <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary-500" />
+                          <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[#0D9488]" />
                         )}
                       </div>
                       {notif.body && (
@@ -229,7 +229,7 @@ export default function NotificationsPage() {
                         <span className="text-xs text-slate-400">{formatTimeAgo(notif.created_at)}</span>
                         <div className="flex items-center gap-2">
                           {notif.link && (
-                            <span className="flex items-center gap-0.5 text-xs font-bold text-primary-600 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <span className="flex items-center gap-0.5 text-xs font-bold text-[#312E81] opacity-0 group-hover:opacity-100 transition-opacity">
                               فتح
                               <ArrowRight size={12} />
                             </span>

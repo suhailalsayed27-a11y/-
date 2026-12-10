@@ -337,7 +337,7 @@ export default function MessagesPage() {
   if (loading) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
-        <Loader2 size={32} className="animate-spin text-primary-600" />
+        <Loader2 size={32} className="animate-spin text-[#312E81]" />
       </div>
     );
   }
@@ -381,7 +381,7 @@ export default function MessagesPage() {
 
         {initializingDirectChat ? (
           <div className="card p-12 text-center">
-            <Loader2 size={36} className="mx-auto animate-spin text-primary-600 mb-3" />
+            <Loader2 size={36} className="mx-auto animate-spin text-[#312E81] mb-3" />
             <p className="text-slate-600 font-bold">جاري فتح المحادثة...</p>
           </div>
         ) : conversations.length === 0 && !loadingConversations ? (
@@ -396,7 +396,7 @@ export default function MessagesPage() {
           <div className="flex overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" style={{ height: 'calc(100vh - 200px)', minHeight: '500px' }}>
             {/* القائمة الجانبية للمحادثات */}
             <div className={`${selectedId ? 'hidden md:flex' : 'flex'} flex-col w-full md:w-80 border-l border-slate-200 bg-white shrink-0`}>
-              <div className="p-3 border-b border-slate-100 bg-[#f0f2f5]">
+              <div className="p-3 border-b border-slate-200/80 bg-[#EEF2FF]/60">
                 <div className="relative">
                   <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
@@ -404,14 +404,14 @@ export default function MessagesPage() {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="بحث بالاسم أو المنشأة..."
-                    className="w-full bg-white rounded-lg pl-3 pr-10 py-2 text-sm focus:outline-none border-none shadow-sm"
+                    className="w-full bg-white rounded-lg pl-3 pr-10 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#312E81]/20 border border-slate-200/80 shadow-2xs"
                   />
                 </div>
               </div>
               <div className="flex-1 overflow-y-auto">
                 {loadingConversations ? (
                   <div className="flex items-center justify-center py-12">
-                    <Loader2 size={24} className="animate-spin text-slate-300" />
+                    <Loader2 size={24} className="animate-spin text-[#312E81]" />
                   </div>
                 ) : (
                   filteredConversations.map((conv) => {
@@ -428,7 +428,7 @@ export default function MessagesPage() {
                           setSearchParams({ conv: conv.id }, { replace: true });
                         }}
                         className={`flex w-full items-center gap-3 px-4 py-3 text-right transition-colors border-b border-slate-50 ${
-                          isActive ? 'bg-[#f0f2f5]' : 'hover:bg-[#f5f6f6]'
+                          isActive ? 'bg-[#EEF2FF]' : 'hover:bg-slate-50'
                         }`}
                       >
                         {other?.avatar_url ? (
@@ -442,14 +442,14 @@ export default function MessagesPage() {
                             }}
                           />
                         ) : null}
-                        <div className={`flex h-12 w-12 items-center justify-center rounded-full bg-slate-200 text-slate-500 font-bold shrink-0 ${other?.avatar_url ? 'hidden' : ''}`}>
+                        <div className={`flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-[#312E81] to-[#0D9488] text-white font-bold shrink-0 ${other?.avatar_url ? 'hidden' : ''}`}>
                           {displayName.charAt(0) || '?'}
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-bold text-[15px] text-slate-800 truncate">{displayName}</span>
                             {conv.lastMessage && (
-                              <span className={`text-[11px] shrink-0 ${unreadCount > 0 ? 'text-[#00a884] font-bold' : 'text-slate-400'}`}>
+                              <span className={`text-[11px] shrink-0 ${unreadCount > 0 ? 'text-[#0D9488] font-bold' : 'text-slate-400'}`}>
                                 {formatTime(conv.lastMessage.created_at)}
                               </span>
                             )}
@@ -464,7 +464,7 @@ export default function MessagesPage() {
                               {conv.lastMessage?.body || conv.listing?.service_name || 'تنسيق شفت / خدمة'}
                             </p>
                             {unreadCount > 0 && (
-                              <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#00a884] px-1.5 text-[11px] font-bold text-white shrink-0">
+                              <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#0D9488] px-1.5 text-[11px] font-bold text-white shrink-0">
                                 {unreadCount}
                               </span>
                             )}
@@ -479,9 +479,9 @@ export default function MessagesPage() {
 
             {/* شاشة المحادثة */}
             {selectedId ? (
-              <div className="flex flex-1 flex-col bg-[#efeae2]">
+              <div className="flex flex-1 flex-col bg-[#F8FAFC]">
                 {/* رأس المحادثة */}
-                <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-2.5 bg-[#f0f2f5] shadow-sm z-10">
+                <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-2.5 bg-white shadow-2xs z-10">
                   <button
                     type="button"
                     onClick={() => {
@@ -503,13 +503,13 @@ export default function MessagesPage() {
                       }}
                     />
                   ) : null}
-                  <div className={`flex h-10 w-10 items-center justify-center rounded-full bg-slate-300 text-slate-600 font-bold ${otherUser?.avatar_url ? 'hidden' : ''}`}>
+                  <div className={`flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-[#312E81] to-[#0D9488] text-white font-bold ${otherUser?.avatar_url ? 'hidden' : ''}`}>
                     {otherDisplayName.charAt(0) || '?'}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="font-bold text-[15px] text-slate-800 truncate">{otherDisplayName}</p>
                     {selectedConv?.listing && (
-                      <p className="text-[12px] text-slate-500 truncate">{selectedConv.listing.service_name}</p>
+                      <p className="text-[12px] text-[#0D9488] font-medium truncate">{selectedConv.listing.service_name}</p>
                     )}
                   </div>
                 </div>
@@ -518,11 +518,11 @@ export default function MessagesPage() {
                 <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2">
                   {loadingMessages ? (
                     <div className="flex items-center justify-center py-12">
-                      <Loader2 size={24} className="animate-spin text-slate-400" />
+                      <Loader2 size={24} className="animate-spin text-[#312E81]" />
                     </div>
                   ) : messages.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-12 text-center mt-10">
-                      <div className="bg-[#fff5c4] text-slate-700 text-xs px-4 py-2 rounded-lg shadow-sm">
+                      <div className="bg-[#EEF2FF] text-[#312E81] border border-indigo-200/70 text-xs font-medium px-4 py-2 rounded-lg shadow-2xs">
                         ابدأ المحادثة لتنسيق تفاصيل الشفت والموقع في صنعاء بكل وضوح.
                       </div>
                     </div>
@@ -537,26 +537,26 @@ export default function MessagesPage() {
                       return (
                         <div key={msg.id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
                           <div
-                            className={`max-w-[80%] md:max-w-[65%] px-3 py-1.5 text-[14px] shadow-sm relative ${
+                            className={`max-w-[80%] md:max-w-[65%] px-3 py-1.5 text-[14px] shadow-2xs relative ${
                               isMine
-                                ? 'bg-[#dcf8c6] text-slate-900 rounded-2xl rounded-tl-sm'
-                                : 'bg-white text-slate-900 rounded-2xl rounded-tr-sm'
+                                ? 'bg-[#312E81] text-white rounded-2xl rounded-tl-sm'
+                                : 'bg-white text-slate-900 border border-slate-200/70 rounded-2xl rounded-tr-sm'
                             }`}
                           >
                             {!isMine && (
-                              <span className="text-[11px] font-bold text-primary-600 mb-1 block select-none">
+                              <span className="text-[11px] font-bold text-[#0D9488] mb-1 block select-none">
                                 {senderName}
                               </span>
                             )}
                             <p className="leading-relaxed whitespace-pre-wrap break-words">{msg.body}</p>
                             <div className="flex items-center justify-end gap-1 mt-0.5 float-left mr-3">
-                              <span className="text-[10px] text-slate-500">
+                              <span className={`text-[10px] ${isMine ? 'text-indigo-200' : 'text-slate-400'}`}>
                                 {formatTime(msg.created_at)}
                               </span>
                               {isMine && (
                                 <CheckCheck
                                   size={14}
-                                  className={msg.read_at ? 'text-sky-500' : 'text-slate-400'}
+                                  className={msg.read_at ? 'text-teal-300' : 'text-indigo-300/70'}
                                 />
                               )}
                             </div>
@@ -582,7 +582,7 @@ export default function MessagesPage() {
                 )}
 
                 {/* صندوق الإدخال والإرسال */}
-                <div className="bg-[#f0f2f5] px-4 py-3 flex items-center gap-2">
+                <div className="bg-white border-t border-slate-200 px-4 py-3 flex items-center gap-2">
                   <input
                     type="text"
                     value={newMessage}
@@ -594,23 +594,23 @@ export default function MessagesPage() {
                       }
                     }}
                     placeholder="اكتب رسالتك لتنسيق الشفت أو العمل..."
-                    className="flex-1 rounded-full px-4 py-2.5 text-sm focus:outline-none border-none shadow-sm"
+                    className="flex-1 rounded-full bg-slate-100 px-4 py-2.5 text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#312E81]/20 border border-transparent focus:border-indigo-200"
                     dir="rtl"
                   />
                   <button
                     type="button"
                     onClick={handleSend}
                     disabled={!newMessage.trim() || sending}
-                    className="flex h-10 w-10 items-center justify-center rounded-full bg-[#00a884] text-white transition-colors hover:bg-[#008f6f] disabled:opacity-50 disabled:cursor-not-allowed shrink-0 shadow-sm"
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-[#0D9488] text-white transition-colors hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed shrink-0 shadow-xs"
                   >
                     {sending ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} className="rotate-180 -ml-1" />}
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="hidden md:flex flex-1 flex-col items-center justify-center text-center bg-[#efeae2]">
-                <MessageCircle size={56} className="text-slate-400/50 mb-4" />
-                <h2 className="text-2xl text-slate-600 font-light mb-2">مراسلات مِهرة</h2>
+              <div className="hidden md:flex flex-1 flex-col items-center justify-center text-center bg-[#F8FAFC]">
+                <MessageCircle size={56} className="text-[#312E81]/20 mb-4" />
+                <h2 className="text-2xl text-slate-700 font-bold mb-2">مراسلات مِهرة</h2>
                 <p className="text-slate-500 text-sm">اختر محادثة للتنسيق المباشر بين المنشآت وكوادر الضيافة في صنعاء</p>
               </div>
             )}

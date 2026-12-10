@@ -126,7 +126,7 @@ export default function BottomNav() {
         className={({ isActive }) => {
           const active = isActive || isWalletUnderProfile;
           return `group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 transition-all active:scale-95 ${
-            active ? 'text-primary-600' : 'text-slate-300 hover:text-slate-400'
+            active ? 'text-[#312E81]' : 'text-slate-400 hover:text-slate-600'
           }`;
         }}
       >
@@ -134,16 +134,19 @@ export default function BottomNav() {
           const active = isActive || isWalletUnderProfile;
           return (
             <>
+              {active && (
+                <span className="absolute -top-1.5 h-1 w-5 rounded-full bg-[#0D9488]" />
+              )}
               <span
                 className={`flex h-6 w-6 items-center justify-center transition-transform duration-200 ${
-                  active ? 'scale-105 text-primary-600' : 'text-slate-300'
+                  active ? 'scale-105 text-[#312E81]' : 'text-slate-400 group-hover:text-slate-600'
                 }`}
               >
                 {item.renderIcon()}
               </span>
               <span
                 className={`max-w-full truncate px-0.5 text-[10px] leading-tight transition-colors ${
-                  active ? 'font-black text-primary-600' : 'font-bold text-slate-400'
+                  active ? 'font-black text-[#312E81]' : 'font-bold text-slate-500'
                 }`}
               >
                 {item.label}
@@ -158,7 +161,7 @@ export default function BottomNav() {
   return (
     <nav
       aria-label="التنقل السفلي"
-      className="fixed bottom-0 left-0 right-0 z-40 block w-full max-w-full overflow-visible rounded-t-[26px] border-t border-slate-100 bg-white shadow-[0_-6px_24px_rgba(15,23,42,0.07)] md:hidden"
+      className="fixed bottom-0 left-0 right-0 z-40 block w-full max-w-full overflow-visible rounded-t-[26px] border-t border-slate-200/80 bg-white/95 backdrop-blur-md shadow-[0_-6px_24px_rgba(49,46,129,0.08)] md:hidden"
     >
       <div className="mx-auto flex max-w-lg items-center justify-between overflow-visible px-1.5 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]">
         {/* العناصر الثلاثة اليمنى */}
@@ -173,7 +176,7 @@ export default function BottomNav() {
             onClick={() => navigate(createPath)}
             title={createTitle}
             aria-label={createTitle}
-            className="-mt-7 flex h-14 w-14 items-center justify-center rounded-full bg-primary-600 text-white shadow-[0_8px_20px_rgba(0,0,0,0.18)] ring-4 ring-white transition-transform duration-200 hover:bg-primary-700 active:scale-90"
+            className="-mt-7 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-l from-[#3730A3] to-[#0D9488] text-white shadow-[0_8px_22px_rgba(49,46,129,0.32)] ring-4 ring-white transition-all duration-200 hover:opacity-95 active:scale-90"
           >
             <Plus size={28} strokeWidth={2.8} />
           </button>

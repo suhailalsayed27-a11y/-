@@ -1,8 +1,11 @@
+import { useEffect } from 'react';
 import { Routes, Route, Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  User, LogIn, Shield, Loader2, MessageSquare, Plus
+  User, LogIn, Shield, Loader2, MessageSquare, Plus,
+  BellRing, ShoppingCart, MessageCircle, Megaphone, X, ArrowLeft
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useNotifications } from '@/hooks/useNotifications';
 import Logo from '@/components/Logo';
 import NotificationBell from '@/components/NotificationBell';
 import HomePage from '@/pages/HomePage';
@@ -15,6 +18,7 @@ import PostJobPage from '@/pages/PostJobPage';
 import TalentsPage from '@/pages/TalentsPage';
 import OrdersPage from '@/pages/OrdersPage';
 import OrderDetailPage from '@/pages/OrderDetailPage';
+import JobOrderDetailPage from '@/pages/JobOrderDetailPage';
 import MessagesPage from '@/pages/MessagesPage';
 import NotificationsPage from '@/pages/NotificationsPage';
 import WalletPage from '@/pages/WalletPage';
@@ -25,7 +29,7 @@ import AdminPage from '@/pages/AdminPage';
 function FullPageLoader() {
   return (
     <div className="min-h-[60vh] flex items-center justify-center">
-      <Loader2 className="w-8 h-8 text-primary-600 animate-spin" />
+      <Loader2 className="w-8 h-8 text-[#312E81] animate-spin" />
     </div>
   );
 }
@@ -49,6 +53,29 @@ export default function App() {
   const { profile } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const { latestNotification, clearLatestNotification, markAsRead } = useNotifications();
+
+  useEffect(() => {
+    if (!latestNotification) return;
+    const timer = setTimeout(() => {
+      clearLatestNotification();
+    }, 6500);
+    return () => clearTimeout(timer);
+  }, [latestNotification, clearLatestNotification]);
+
+  const handleOpenToastNotification = () => {
+    if (!latestNotification) return;
+    const targetLink = latestNotification.link;
+    if (!latestNotification.is_read) {
+      markAsRead(latestNotification.id);
+    }
+    clearLatestNotification();
+    if (targetLink) {
+      navigate(targetLink);
+    } else {
+      navigate('/notifications');
+    }
+  };
 
   const isActive = (path: string) =>
     path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
@@ -65,64 +92,168 @@ export default function App() {
     location.pathname.startsWith('/admin') || location.pathname.startsWith('/auth');
 
   const isAccountActive =
-    isActive('/profile') || isActive('/orders') || isActive('/wallet');
+    isActive('/profile') || isActive('/orders') || isActive('/job-orders') || isActive('/wallet');
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80">
+      {/* بطاقة الإشعار الفوري المنبثق */}
+      {profile && latestNotification && (
+        <div
+          dir="rtl"
+          className="fixed top-18 inset-x-4 sm:inset-x-auto sm:left-5 sm:w-[390px] z-50 animate-in fade-in slide-in-from-top-3 duration-200"
+        >
+          <div
+            onClick={handleOpenToastNotification}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') handleOpenToastNotification();
+            }}
+            className="group cursor-pointer rounded-2xl border border-[#312E81]/20 bg-white/95 backdrop-blur-md p-3.5 shadow-[0_14px_34px_rgba(49,46,129,0.18)] ring-1 ring-[#0D9488]/20 transition-all hover:shadow-[0_18px_40px_rgba(49,46,129,0.24)]"
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  latestNotification.type === 'order' || latestNotification.type === 'order_update'
+                    ? 'bg-teal-50 text-[#0D9488]'
+                    : latestNotification.type === 'admin_broadcast'
+                      ? 'bg-amber-50 text-amber-600'
+                      : 'bg-[#EEF2FF] text-[#312E81]'
+                }`}
+              >
+                {latestNotification.type === 'order' || latestNotification.type === 'order_update' ? (
+                  <ShoppingCart size={20} />
+                ) : latestNotification.type === 'message' ? (
+                  <MessageCircle size={20} />
+                ) : latestNotification.type === 'admin_broadcast' ? (
+                  <Megaphone size={20} />
+                ) : (
+                  <BellRing size={20} />
+                )}
+              </div>
+
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0D9488]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#0D9488] animate-ping" />
+                    إشعار فوري جديد
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="إغلاق الإشعار"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      clearLatestNotification();
+                    }}
+                    className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+
+                <p className="mt-0.5 text-sm font-black text-slate-900 leading-snug line-clamp-1">
+                  {latestNotification.title}
+                </p>
+                {latestNotification.body && (
+                  <p className="mt-0.5 text-xs text-slate-600 leading-relaxed line-clamp-2">
+                    {latestNotification.body}
+                  </p>
+                )}
+
+                <div className="mt-2 flex items-center justify-end">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#312E81] group-hover:underline">
+                    عرض التفاصيل
+                    <ArrowLeft size={12} />
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* الشريط العلوي للكمبيوتر والجوال */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/85 shadow-[0_2px_16px_rgba(49,46,129,0.04)]">
         <div className="mx-auto max-w-6xl px-4 h-16 flex items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-2 shrink-0">
             <Logo />
           </Link>
 
-          <nav className="hidden md:flex items-center gap-1">
+          <nav className="hidden md:flex items-center gap-1.5">
             <Link
               to="/"
-              className={`px-3.5 py-2 rounded-xl text-sm font-bold transition-colors ${
-                isActive('/') ? 'bg-primary-50 text-primary-700' : 'text-slate-600 hover:bg-slate-100'
+              className={`relative px-3.5 py-2 rounded-xl text-sm font-extrabold transition-all ${
+                isActive('/')
+                  ? 'bg-[#EEF2FF] text-[#312E81]'
+                  : 'text-slate-600 hover:bg-slate-100/80 hover:text-[#312E81]'
               }`}
             >
               الرئيسية
+              {isActive('/') && (
+                <span className="absolute bottom-1 inset-x-4 h-0.5 rounded-full bg-[#0D9488]" />
+              )}
             </Link>
             <Link
               to="/services"
-              className={`px-3.5 py-2 rounded-xl text-sm font-bold transition-colors ${
-                isActive('/services') ? 'bg-primary-50 text-primary-700' : 'text-slate-600 hover:bg-slate-100'
+              className={`relative px-3.5 py-2 rounded-xl text-sm font-extrabold transition-all ${
+                isActive('/services')
+                  ? 'bg-[#EEF2FF] text-[#312E81]'
+                  : 'text-slate-600 hover:bg-slate-100/80 hover:text-[#312E81]'
               }`}
             >
               سوق الخدمات
+              {isActive('/services') && (
+                <span className="absolute bottom-1 inset-x-4 h-0.5 rounded-full bg-[#0D9488]" />
+              )}
             </Link>
             <Link
               to="/jobs"
-              className={`px-3.5 py-2 rounded-xl text-sm font-bold transition-colors ${
-                isActive('/jobs') ? 'bg-primary-50 text-primary-700' : 'text-slate-600 hover:bg-slate-100'
+              className={`relative px-3.5 py-2 rounded-xl text-sm font-extrabold transition-all ${
+                isActive('/jobs')
+                  ? 'bg-[#EEF2FF] text-[#312E81]'
+                  : 'text-slate-600 hover:bg-slate-100/80 hover:text-[#312E81]'
               }`}
             >
               فرص العمل
+              {isActive('/jobs') && (
+                <span className="absolute bottom-1 inset-x-4 h-0.5 rounded-full bg-[#0D9488]" />
+              )}
             </Link>
             <Link
               to="/talents"
-              className={`px-3.5 py-2 rounded-xl text-sm font-bold transition-colors ${
-                isActive('/talents') ? 'bg-primary-50 text-primary-700' : 'text-slate-600 hover:bg-slate-100'
+              className={`relative px-3.5 py-2 rounded-xl text-sm font-extrabold transition-all ${
+                isActive('/talents')
+                  ? 'bg-[#EEF2FF] text-[#312E81]'
+                  : 'text-slate-600 hover:bg-slate-100/80 hover:text-[#312E81]'
               }`}
             >
               الموظفون المتاحون
+              {isActive('/talents') && (
+                <span className="absolute bottom-1 inset-x-4 h-0.5 rounded-full bg-[#0D9488]" />
+              )}
             </Link>
             {profile && (
               <Link
                 to="/orders"
-                className={`px-3.5 py-2 rounded-xl text-sm font-bold transition-colors ${
-                  isActive('/orders') ? 'bg-primary-50 text-primary-700' : 'text-slate-600 hover:bg-slate-100'
+                className={`relative px-3.5 py-2 rounded-xl text-sm font-extrabold transition-all ${
+                  isActive('/orders') || isActive('/job-orders')
+                    ? 'bg-[#EEF2FF] text-[#312E81]'
+                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-[#312E81]'
                 }`}
               >
                 طلباتي
+                {(isActive('/orders') || isActive('/job-orders')) && (
+                  <span className="absolute bottom-1 inset-x-4 h-0.5 rounded-full bg-[#0D9488]" />
+                )}
               </Link>
             )}
             {profile?.is_admin && (
               <Link
                 to="/admin"
-                className={`flex items-center gap-1 px-3.5 py-2 rounded-xl text-sm font-bold transition-colors ${
-                  isActive('/admin') ? 'bg-amber-100 text-amber-800' : 'text-amber-700 hover:bg-amber-50'
+                className={`flex items-center gap-1 px-3.5 py-2 rounded-xl text-sm font-extrabold transition-all ${
+                  isActive('/admin')
+                    ? 'bg-teal-50 text-[#0D9488] ring-1 ring-[#0D9488]/30'
+                    : 'text-[#0D9488] hover:bg-teal-50/70'
                 }`}
               >
                 <Shield size={15} />
@@ -139,26 +270,49 @@ export default function App() {
                     to="/admin"
                     title="لوحة الإدارة"
                     className={`md:hidden p-2 rounded-xl transition-colors ${
-                      isActive('/admin') ? 'bg-amber-100 text-amber-800' : 'text-amber-700 hover:bg-amber-50'
+                      isActive('/admin')
+                        ? 'bg-teal-50 text-[#0D9488]'
+                        : 'text-[#0D9488] hover:bg-teal-50/70'
                     }`}
                   >
                     <Shield size={20} />
                   </Link>
                 )}
-                <Link to="/messages" className="p-2 rounded-xl text-slate-600 hover:bg-slate-100">
+                <Link
+                  to="/messages"
+                  aria-label="الرسائل"
+                  className={`p-2 rounded-xl transition-colors ${
+                    isActive('/messages')
+                      ? 'bg-[#EEF2FF] text-[#312E81]'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-[#312E81]'
+                  }`}
+                >
                   <MessageSquare size={20} />
                 </Link>
                 <NotificationBell />
                 <Link
                   to="/profile"
-                  className="flex items-center gap-2 rounded-xl bg-slate-100 hover:bg-slate-200 px-3 py-2 text-xs sm:text-sm font-bold text-slate-800"
+                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs sm:text-sm font-extrabold transition-all ${
+                    isAccountActive
+                      ? 'border-[#312E81]/30 bg-[#EEF2FF] text-[#312E81]'
+                      : 'border-indigo-100 bg-[#EEF2FF]/65 hover:bg-[#EEF2FF] text-[#312E81]'
+                  }`}
                 >
-                  <User size={17} className="text-primary-600" />
+                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#312E81] text-white">
+                    <User size={14} />
+                  </span>
                   <span className="max-w-[100px] truncate">{profile.full_name}</span>
                 </Link>
               </>
             ) : (
-              <Link to="/auth" className="btn-primary !px-4 !py-2 !text-xs sm:!text-sm">
+              <Link
+                to="/auth"
+                style={{
+                  background: 'linear-gradient(270deg, #3730A3 0%, #0D9488 100%)',
+                  color: '#FFFFFF',
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs sm:text-sm font-extrabold !text-white shadow-[0_4px_14px_rgba(49,46,129,0.22)] hover:opacity-95 active:scale-95 transition-all"
+              >
                 <LogIn size={16} />
                 <span>دخول / تسجيل</span>
               </Link>
@@ -189,6 +343,7 @@ export default function App() {
           <Route path="/post-job" element={<RequireAuth><PostJobPage /></RequireAuth>} />
           <Route path="/orders" element={<RequireAuth><OrdersPage /></RequireAuth>} />
           <Route path="/orders/:id" element={<RequireAuth><OrderDetailPage /></RequireAuth>} />
+          <Route path="/job-orders/:id" element={<RequireAuth><JobOrderDetailPage /></RequireAuth>} />
           <Route path="/messages" element={<RequireAuth><MessagesPage /></RequireAuth>} />
           <Route path="/notifications" element={<RequireAuth><NotificationsPage /></RequireAuth>} />
           <Route path="/wallet" element={<RequireAuth><WalletPage /></RequireAuth>} />
@@ -209,7 +364,7 @@ export default function App() {
         >
           {/* خلفية الشريط مع التجويف المنحني في المنتصف */}
           <div
-            className="pointer-events-none absolute inset-0 flex items-stretch drop-shadow-[0_-6px_18px_rgba(15,23,42,0.07)]"
+            className="pointer-events-none absolute inset-0 flex items-stretch drop-shadow-[0_-6px_18px_rgba(49,46,129,0.08)]"
             aria-hidden="true"
           >
             <div className="flex-1 rounded-tr-[22px] border-t border-slate-200/80 bg-white" />
@@ -233,13 +388,17 @@ export default function App() {
             <div className="flex-1 rounded-tl-[22px] border-t border-slate-200/80 bg-white" />
           </div>
 
-          {/* زر الإضافة الدائري العائم (+) داخل التجويف */}
+          {/* زر الإضافة الدائري العائم (+) داخل التجويف بهوية مِهرة */}
           <button
             type="button"
             onClick={() => navigate(quickCreatePath)}
             title={quickCreateLabel}
             aria-label={quickCreateLabel}
-            className="absolute left-1/2 -top-[25px] z-20 flex h-[54px] w-[54px] -translate-x-1/2 items-center justify-center rounded-full bg-primary-600 text-white shadow-[0_8px_22px_rgba(65,73,152,0.35)] transition-transform duration-200 hover:bg-primary-700 active:scale-90"
+            style={{
+              background: 'linear-gradient(270deg, #3730A3 0%, #0D9488 100%)',
+              color: '#FFFFFF',
+            }}
+            className="absolute left-1/2 -top-[25px] z-20 flex h-[54px] w-[54px] -translate-x-1/2 items-center justify-center rounded-full !text-white shadow-[0_8px_22px_rgba(49,46,129,0.34)] transition-transform duration-200 hover:opacity-95 active:scale-90"
           >
             <Plus size={28} strokeWidth={2.8} />
           </button>
@@ -250,21 +409,20 @@ export default function App() {
             <div className="flex flex-1 items-center justify-around">
               <Link
                 to="/"
-                className={`group flex min-w-0 flex-1 flex-col items-center gap-1 py-1 transition-colors active:scale-95 ${
-                  isActive('/')
-                    ? 'text-primary-600'
-                    : 'text-slate-300 active:text-primary-600'
-                }`}
+                style={{ color: isActive('/') ? '#312E81' : '#94A3B8' }}
+                className="group relative flex min-w-0 flex-1 flex-col items-center gap-1 py-1 transition-colors active:scale-95"
               >
+                {isActive('/') && (
+                  <span className="absolute -top-2 h-1 w-5 rounded-full bg-[#0D9488]" />
+                )}
                 <svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="currentColor">
                   <path d="M11.47 3.84a.75.75 0 0 1 1.06 0l8.69 8.69a.75.75 0 1 0 1.06-1.06l-8.689-8.69a2.25 2.25 0 0 0-3.182 0l-8.69 8.69a.75.75 0 0 0 1.061 1.06l8.69-8.69Z" />
                   <path d="m12 5.432 8.159 8.159c.03.03.06.058.091.086v6.198c0 1.035-.84 1.875-1.875 1.875H15a.75.75 0 0 1-.75-.75v-4.5a.75.75 0 0 0-.75-.75h-3a.75.75 0 0 0-.75.75V21a.75.75 0 0 1-.75.75H5.625a1.875 1.875 0 0 1-1.875-1.875v-6.198a2.29 2.29 0 0 0 .091-.086L12 5.432Z" />
                 </svg>
                 <span
+                  style={{ color: isActive('/') ? '#312E81' : '#64748B' }}
                   className={`text-[10px] leading-tight transition-colors ${
-                    isActive('/')
-                      ? 'font-black text-primary-600'
-                      : 'font-bold text-slate-400 group-active:text-primary-600'
+                    isActive('/') ? 'font-black' : 'font-bold'
                   }`}
                 >
                   الرئيسية
@@ -273,12 +431,12 @@ export default function App() {
 
               <Link
                 to="/services"
-                className={`group flex min-w-0 flex-1 flex-col items-center gap-1 py-1 transition-colors active:scale-95 ${
-                  isActive('/services')
-                    ? 'text-primary-600'
-                    : 'text-slate-300 active:text-primary-600'
-                }`}
+                style={{ color: isActive('/services') ? '#312E81' : '#94A3B8' }}
+                className="group relative flex min-w-0 flex-1 flex-col items-center gap-1 py-1 transition-colors active:scale-95"
               >
+                {isActive('/services') && (
+                  <span className="absolute -top-2 h-1 w-5 rounded-full bg-[#0D9488]" />
+                )}
                 <svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="currentColor">
                   <path
                     fillRule="evenodd"
@@ -287,10 +445,9 @@ export default function App() {
                   />
                 </svg>
                 <span
+                  style={{ color: isActive('/services') ? '#312E81' : '#64748B' }}
                   className={`text-[10px] leading-tight transition-colors ${
-                    isActive('/services')
-                      ? 'font-black text-primary-600'
-                      : 'font-bold text-slate-400 group-active:text-primary-600'
+                    isActive('/services') ? 'font-black' : 'font-bold'
                   }`}
                 >
                   الخدمات
@@ -305,12 +462,12 @@ export default function App() {
             <div className="flex flex-1 items-center justify-around">
               <Link
                 to="/jobs"
-                className={`group flex min-w-0 flex-1 flex-col items-center gap-1 py-1 transition-colors active:scale-95 ${
-                  isActive('/jobs')
-                    ? 'text-primary-600'
-                    : 'text-slate-300 active:text-primary-600'
-                }`}
+                style={{ color: isActive('/jobs') ? '#312E81' : '#94A3B8' }}
+                className="group relative flex min-w-0 flex-1 flex-col items-center gap-1 py-1 transition-colors active:scale-95"
               >
+                {isActive('/jobs') && (
+                  <span className="absolute -top-2 h-1 w-5 rounded-full bg-[#0D9488]" />
+                )}
                 <svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="currentColor">
                   <path
                     fillRule="evenodd"
@@ -320,10 +477,9 @@ export default function App() {
                   <path d="M3 18.4v-2.796a4.3 4.3 0 0 0 .713.31A26.226 26.226 0 0 0 12 17.25c2.892 0 5.68-.468 8.287-1.335.252-.084.49-.189.713-.311V18.4c0 1.452-1.047 2.728-2.523 2.923-2.12.282-4.282.427-6.477.427a49.19 49.19 0 0 1-6.477-.427C4.047 21.128 3 19.852 3 18.4Z" />
                 </svg>
                 <span
+                  style={{ color: isActive('/jobs') ? '#312E81' : '#64748B' }}
                   className={`text-[10px] leading-tight transition-colors ${
-                    isActive('/jobs')
-                      ? 'font-black text-primary-600'
-                      : 'font-bold text-slate-400 group-active:text-primary-600'
+                    isActive('/jobs') ? 'font-black' : 'font-bold'
                   }`}
                 >
                   الوظائف
@@ -332,12 +488,12 @@ export default function App() {
 
               <Link
                 to={profile ? '/profile' : '/auth'}
-                className={`group flex min-w-0 flex-1 flex-col items-center gap-1 py-1 transition-colors active:scale-95 ${
-                  isAccountActive
-                    ? 'text-primary-600'
-                    : 'text-slate-300 active:text-primary-600'
-                }`}
+                style={{ color: isAccountActive ? '#312E81' : '#94A3B8' }}
+                className="group relative flex min-w-0 flex-1 flex-col items-center gap-1 py-1 transition-colors active:scale-95"
               >
+                {isAccountActive && (
+                  <span className="absolute -top-2 h-1 w-5 rounded-full bg-[#0D9488]" />
+                )}
                 <svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="currentColor">
                   <path
                     fillRule="evenodd"
@@ -346,10 +502,9 @@ export default function App() {
                   />
                 </svg>
                 <span
+                  style={{ color: isAccountActive ? '#312E81' : '#64748B' }}
                   className={`text-[10px] leading-tight transition-colors ${
-                    isAccountActive
-                      ? 'font-black text-primary-600'
-                      : 'font-bold text-slate-400 group-active:text-primary-600'
+                    isAccountActive ? 'font-black' : 'font-bold'
                   }`}
                 >
                   {profile ? 'حسابي' : 'دخول'}

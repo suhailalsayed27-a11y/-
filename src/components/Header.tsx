@@ -39,15 +39,17 @@ export default function Header() {
     { to: '/services', label: 'الخبرات والخدمات', icon: Sparkles },
   ];
 
+  const isMessagesActive = location.pathname.startsWith('/messages');
+
   return (
-    <header className="sticky top-0 z-30 w-full max-w-full border-b border-slate-200/80 bg-white/95 backdrop-blur-lg pt-safe">
+    <header className="sticky top-0 z-30 w-full max-w-full border-b border-slate-200/80 bg-white/95 backdrop-blur-lg pt-safe shadow-[0_2px_16px_rgba(49,46,129,0.04)]">
       <div className="mx-auto flex h-14 sm:h-16 max-w-6xl items-center justify-between px-3 sm:px-4 gap-1.5 sm:gap-2">
         <div className="flex items-center gap-3 lg:gap-6 min-w-0">
           <Link to="/" className="flex items-center gap-2 min-w-0">
             <div className="shrink-0">
               <Logo size="sm" />
             </div>
-            <span className="hidden lg:inline-flex shrink-0 items-center rounded-full bg-primary-50 px-2.5 py-0.5 text-[11px] font-bold text-primary-700">
+            <span className="hidden lg:inline-flex shrink-0 items-center rounded-full bg-[#EEF2FF] border border-indigo-200/70 px-2.5 py-0.5 text-[11px] font-extrabold text-[#312E81]">
               {DEFAULT_CITY}
             </span>
           </Link>
@@ -60,13 +62,16 @@ export default function Header() {
                 <Link
                   key={to}
                   to={to}
-                  className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-bold transition-colors ${
+                  className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-extrabold transition-all ${
                     active
-                      ? 'bg-primary-50 text-primary-700'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      ? 'bg-[#EEF2FF] text-[#312E81] shadow-2xs'
+                      : 'text-slate-600 hover:bg-slate-100/80 hover:text-[#312E81]'
                   }`}
                 >
-                  <Icon size={16} />
+                  <Icon
+                    size={16}
+                    className={active ? 'text-[#0D9488]' : 'text-slate-400'}
+                  />
                   {label}
                 </Link>
               );
@@ -75,16 +80,20 @@ export default function Header() {
         </div>
 
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          <div className="flex items-center gap-0.5 sm:gap-1">
+          <div className="flex items-center gap-1 sm:gap-1.5">
             {profile && (
               <>
                 <NotificationBell />
                 <Link
                   to="/messages"
                   aria-label="الرسائل"
-                  className="relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-primary-600"
+                  className={`relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl transition-colors ${
+                    isMessagesActive
+                      ? 'bg-[#EEF2FF] text-[#312E81]'
+                      : 'text-slate-500 hover:bg-slate-100 hover:text-[#312E81]'
+                  }`}
                 >
-                  <MessageCircle size={19} className="sm:w-[22px] sm:h-[22px]" />
+                  <MessageCircle size={19} className="sm:w-[21px] sm:h-[21px]" />
                 </Link>
               </>
             )}
@@ -93,17 +102,25 @@ export default function Header() {
             {isBusiness ? (
               <Link
                 to="/post-job"
-                className="btn-primary !px-2.5 !py-1.5 !text-[11px] sm:!px-4 sm:!py-2.5 sm:!text-sm !rounded-xl shrink-0"
+                style={{
+                  background: 'linear-gradient(270deg, #3730A3 0%, #0D9488 100%)',
+                  color: '#FFFFFF',
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] sm:px-4 sm:py-2.5 sm:text-sm font-extrabold rounded-xl !text-white shadow-[0_4px_14px_rgba(49,46,129,0.22)] hover:opacity-95 active:scale-95 transition-all shrink-0"
               >
-                <Plus size={15} className="sm:w-[18px] sm:h-[18px]" />
+                <Plus size={15} className="sm:w-[18px] sm:h-[18px]" strokeWidth={2.6} />
                 <span>اطلب شفت</span>
               </Link>
             ) : (
               <Link
                 to="/add-skill"
-                className="btn-primary !px-2.5 !py-1.5 !text-[11px] sm:!px-4 sm:!py-2.5 sm:!text-sm !rounded-xl shrink-0"
+                style={{
+                  background: 'linear-gradient(270deg, #3730A3 0%, #0D9488 100%)',
+                  color: '#FFFFFF',
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] sm:px-4 sm:py-2.5 sm:text-sm font-extrabold rounded-xl !text-white shadow-[0_4px_14px_rgba(49,46,129,0.22)] hover:opacity-95 active:scale-95 transition-all shrink-0"
               >
-                <Plus size={15} className="sm:w-[18px] sm:h-[18px]" />
+                <Plus size={15} className="sm:w-[18px] sm:h-[18px]" strokeWidth={2.6} />
                 <span>أضف خبرتك</span>
               </Link>
             )}
@@ -121,7 +138,7 @@ export default function Header() {
                   <img
                     src={profile.avatar_url}
                     alt={displayName}
-                    className="h-8 w-8 sm:h-9 sm:w-9 rounded-full object-cover ring-1 ring-slate-200"
+                    className="h-8 w-8 sm:h-9 sm:w-9 rounded-full object-cover ring-2 ring-indigo-100"
                     onError={(e) => {
                       e.currentTarget.style.display = 'none';
                       e.currentTarget.nextElementSibling?.classList.remove('hidden');
@@ -129,7 +146,10 @@ export default function Header() {
                   />
                 ) : null}
                 <div
-                  className={`flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-primary-100 text-sm font-bold text-primary-700 ${
+                  style={{
+                    background: 'linear-gradient(135deg, #312E81 0%, #0D9488 100%)',
+                  }}
+                  className={`flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full text-sm font-black text-white shadow-2xs ${
                     profile.avatar_url ? 'hidden' : ''
                   }`}
                 >
@@ -139,11 +159,17 @@ export default function Header() {
               </button>
 
               {menuOpen && (
-                <div className="absolute left-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] animate-slide-down rounded-2xl border border-slate-100 bg-white p-2 shadow-xl shadow-slate-200/70">
+                <div className="absolute left-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] animate-slide-down rounded-2xl border border-slate-200/85 bg-white p-2 shadow-xl shadow-slate-200/70">
                   <div className="px-3 py-2 border-b border-slate-100 mb-1">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-bold text-slate-800 truncate">{displayName}</p>
-                      <span className="shrink-0 rounded-full bg-primary-50 px-2 py-0.5 text-[10px] font-bold text-primary-700">
+                      <p className="text-sm font-black text-slate-900 truncate">{displayName}</p>
+                      <span
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                          isBusiness
+                            ? 'bg-[#EEF2FF] text-[#312E81]'
+                            : 'bg-teal-50 text-[#0D9488]'
+                        }`}
+                      >
                         {isBusiness ? 'منشأة' : 'فرد'}
                       </span>
                     </div>
@@ -157,9 +183,9 @@ export default function Header() {
                         key={to}
                         to={to}
                         onClick={() => setMenuOpen(false)}
-                        className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100"
+                        className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold text-slate-700 transition-colors hover:bg-[#EEF2FF]/60 hover:text-[#312E81]"
                       >
-                        <Icon size={17} className="text-primary-600" />
+                        <Icon size={17} className="text-[#0D9488]" />
                         {label}
                       </Link>
                     ))}
@@ -168,7 +194,7 @@ export default function Header() {
                   <Link
                     to="/profile"
                     onClick={() => setMenuOpen(false)}
-                    className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100"
+                    className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-100 hover:text-[#312E81]"
                   >
                     <UserIcon size={18} className="text-slate-400" />
                     الملف الشخصي
@@ -176,18 +202,18 @@ export default function Header() {
                   <Link
                     to="/wallet"
                     onClick={() => setMenuOpen(false)}
-                    className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100"
+                    className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-100 hover:text-[#312E81]"
                   >
-                    <Wallet size={18} className="text-slate-400" />
+                    <Wallet size={18} className="text-[#0D9488]" />
                     محفظتي
                   </Link>
                   {profile.is_admin && (
                     <Link
                       to="/admin"
                       onClick={() => setMenuOpen(false)}
-                      className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-primary-700 transition-colors hover:bg-primary-50"
+                      className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-bold text-[#312E81] transition-colors hover:bg-[#EEF2FF]"
                     >
-                      <Shield size={18} />
+                      <Shield size={18} className="text-[#312E81]" />
                       لوحة التحكم
                     </Link>
                   )}
@@ -198,7 +224,7 @@ export default function Header() {
                       signOut();
                       navigate('/');
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-error-600 transition-colors hover:bg-error-50"
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-bold text-error-600 transition-colors hover:bg-error-50"
                   >
                     <LogOut size={18} />
                     تسجيل الخروج
@@ -212,7 +238,10 @@ export default function Header() {
               className="h-8 w-8 sm:h-9 sm:w-9 animate-pulse rounded-full bg-slate-200 shrink-0"
             />
           ) : (
-            <Link to="/auth/signin" className="btn-ghost !px-2.5 !py-1.5 !text-xs sm:!px-3 sm:!py-2 sm:!text-sm shrink-0">
+            <Link
+              to="/auth/signin"
+              className="inline-flex items-center justify-center rounded-xl border border-indigo-200/80 bg-[#EEF2FF] px-3 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm font-extrabold text-[#312E81] hover:bg-indigo-100/80 transition-colors shrink-0"
+            >
               تسجيل الدخول
             </Link>
           )}

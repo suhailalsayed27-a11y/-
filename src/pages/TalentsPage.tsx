@@ -2,8 +2,8 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Users, Search, MapPin, ShieldCheck, MessageSquare,
-  Briefcase, Loader2, Clock, UserCheck, AlertCircle, Plus,
-  X, ChevronsUpDown
+  Briefcase, Clock, UserCheck, AlertCircle, Plus,
+  X, ChevronsUpDown, Send
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -55,7 +55,6 @@ const SHIFT_LABELS: Record<string, string> = Object.fromEntries(
   SHIFT_OPTIONS.map((s) => [s.value, s.label])
 );
 
-// أيقونات خطية دقيقة (Line Art) مخصصة لكل تخصص مع لمسة لون منصة مِهرة
 function getRoleLogoSvg(roleId: string) {
   switch (roleId) {
     case 'باريستا':
@@ -137,6 +136,55 @@ function getRoleLogoSvg(roleId: string) {
   }
 }
 
+function TalentAvatar({
+  avatarUrl,
+  displayName,
+  size = 48,
+}: {
+  avatarUrl?: string | null;
+  displayName: string;
+  size?: number;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [avatarUrl]);
+
+  const showImg = Boolean(avatarUrl && avatarUrl.trim() && !imgFailed);
+
+  return (
+    <div
+      style={{
+        width: `${size}px`,
+        height: `${size}px`,
+        minWidth: `${size}px`,
+        minHeight: `${size}px`,
+        maxWidth: `${size}px`,
+        maxHeight: `${size}px`,
+      }}
+      className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-br from-[#312E81] to-[#0D9488] flex items-center justify-center text-white font-extrabold text-base shadow-2xs shrink-0 select-none"
+    >
+      {showImg ? (
+        <img
+          src={avatarUrl!}
+          alt={displayName}
+          style={{
+            width: `${size}px`,
+            height: `${size}px`,
+            objectFit: 'cover',
+            display: 'block',
+          }}
+          className="w-full h-full object-cover"
+          onError={() => setImgFailed(true)}
+        />
+      ) : (
+        <span>{displayName.charAt(0)}</span>
+      )}
+    </div>
+  );
+}
+
 export default function TalentsPage() {
   const navigate = useNavigate();
   const { profile } = useAuth();
@@ -151,7 +199,6 @@ export default function TalentsPage() {
   const [onlyVerified, setOnlyVerified] = useState(false);
   const [detailPerson, setDetailPerson] = useState<TalentProfile | null>(null);
 
-  // إضافة الخبرة متاحة لحسابات الأفراد فقط (وتُخفى عن حسابات الشركات والمنشآت)
   const isBusiness = (profile?.account_type as string) === 'business';
   const canAddSkill = !isBusiness;
 
@@ -195,16 +242,56 @@ export default function TalentsPage() {
     fetchTalents();
   }, [fetchTalents]);
 
-  const handleDirectContact = (targetId: string) => {
+  const notifyTalentOfRequest = async (targetPerson: TalentProfile) => {
+    if (!profile || !isBusiness) return;
+
+    const senderName =
+      (profile as { business_name?: string | null }).business_name?.trim() ||
+      profile.full_name?.trim() ||
+      'منشأة في مِهرة';
+
+    const title = `طلب عمل جديد من ${senderName}`;
+    const body = `ترغب منشأة "${senderName}" في التواصل معك بخصوص فرصة عمل / شفت في ${DEFAULT_CITY}.`;
+    const link = `/messages?to=${profile.id}`;
+
+    try {
+      await supabase.from('notifications').insert({
+        user_id: targetPerson.id,
+        type: 'order',
+        title,
+        body,
+        link,
+        is_read: false,
+      });
+
+      await supabase.functions.invoke('send-push', {
+        body: {
+          user_id: targetPerson.id,
+          title,
+          body,
+          link,
+        },
+      });
+    } catch {
+      // عدم تعطيل الانتقال للمحادثة إذا تعذر إرسال الإشعار الخارجي
+    }
+  };
+
+  const handleDirectContact = async (targetPerson: TalentProfile) => {
     if (!profile) {
       navigate('/auth/signin', { state: { from: '/talents' } });
       return;
     }
-    if (profile.id === targetId) {
+    if (profile.id === targetPerson.id) {
       navigate('/profile');
       return;
     }
-    navigate(`/messages?to=${targetId}`);
+
+    if (isBusiness) {
+      void notifyTalentOfRequest(targetPerson);
+    }
+
+    navigate(`/messages?to=${targetPerson.id}`);
   };
 
   const resetFilters = () => {
@@ -253,9 +340,7 @@ export default function TalentsPage() {
   return (
     <div className="min-h-screen bg-[#F8FAFC] pb-24 md:pb-12">
       <div className="mx-auto max-w-6xl px-4 pt-5 space-y-5">
-        {/* =================================================================
-            1. بطاقة الترويسة المدمجة (Compact Hero Header)
-           ================================================================= */}
+        {/* 1. بطاقة الترويسة المدمجة */}
         <section className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-4">
           <div className="flex items-start justify-between gap-2.5">
             <div className="space-y-1">
@@ -267,14 +352,12 @@ export default function TalentsPage() {
               </p>
             </div>
 
-            {/* شارة المدينة */}
             <span className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#EEF2FF] text-[#312E81] border border-indigo-200/70 text-xs font-extrabold">
               <MapPin size={13} className="text-[#0D9488]" />
               <span>{selectedDistrict ? `${DEFAULT_CITY} - ${selectedDistrict}` : DEFAULT_CITY}</span>
             </span>
           </div>
 
-          {/* أزرار الإجراءات السريعة */}
           <div className={`grid gap-2.5 pt-0.5 ${canAddSkill ? 'grid-cols-2' : 'grid-cols-1 sm:max-w-xs'}`}>
             {canAddSkill && (
               <Link
@@ -296,12 +379,9 @@ export default function TalentsPage() {
           </div>
         </section>
 
-        {/* =================================================================
-            2. شريط البحث والفلاتر وشرائح التخصصات
-           ================================================================= */}
+        {/* 2. شريط البحث والفلاتر وشرائح التخصصات */}
         <section className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-            {/* حقل البحث الموحد */}
             <div className="relative sm:col-span-2">
               <Search size={18} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <input
@@ -323,7 +403,6 @@ export default function TalentsPage() {
               )}
             </div>
 
-            {/* اختيار الحي */}
             <div className="relative">
               <select
                 value={selectedDistrict}
@@ -343,7 +422,6 @@ export default function TalentsPage() {
               </span>
             </div>
 
-            {/* اختيار وقت الشفت */}
             <div className="relative">
               <select
                 value={selectedShift}
@@ -364,7 +442,6 @@ export default function TalentsPage() {
             </div>
           </div>
 
-          {/* شريط التخصصات للجوال بالأيقونات الخطية والنقاط السفلية */}
           <div className="pt-1 md:hidden">
             <div
               ref={stripScrollRef}
@@ -413,7 +490,6 @@ export default function TalentsPage() {
             </div>
           </div>
 
-          {/* شرائح التخصصات للشاشات المتوسطة والكبيرة */}
           <div className="hidden md:flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
             {ROLE_FILTERS.map((role) => {
               const isSelected = selectedRole === role.id;
@@ -434,7 +510,6 @@ export default function TalentsPage() {
             })}
           </div>
 
-          {/* أزرار التبديل السريعة للتوفر الفوري والتوثيق */}
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <button
               type="button"
@@ -475,7 +550,6 @@ export default function TalentsPage() {
           </div>
         </section>
 
-        {/* شريط العداد والتحديث المباشر */}
         <div className="flex items-center justify-between pt-0.5">
           <p className="text-xs font-medium text-slate-500">
             {loading ? (
@@ -492,7 +566,6 @@ export default function TalentsPage() {
           </span>
         </div>
 
-        {/* رسالة الخطأ */}
         {fetchError && (
           <div className="flex items-center justify-between gap-3 rounded-2xl border border-error-200 bg-error-50 p-4 text-xs font-bold text-error-700">
             <div className="flex items-center gap-2">
@@ -505,15 +578,13 @@ export default function TalentsPage() {
           </div>
         )}
 
-        {/* =================================================================
-            3. شبكة بطاقات الموظفين المتاحين
-           ================================================================= */}
+        {/* 3. شبكة بطاقات الموظفين المتاحين */}
         {loading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {[1, 2, 3, 4, 5, 6].map((i) => (
               <div key={i} className="bg-white rounded-3xl border border-slate-200/80 p-5 space-y-4 animate-pulse">
                 <div className="flex items-center gap-3">
-                  <div className="w-13 h-13 rounded-2xl bg-slate-200" />
+                  <div className="w-12 h-12 rounded-2xl bg-slate-200 shrink-0" />
                   <div className="space-y-2 flex-1">
                     <div className="h-4 w-2/3 rounded bg-slate-200" />
                     <div className="h-3 w-1/3 rounded bg-slate-200" />
@@ -559,30 +630,17 @@ export default function TalentsPage() {
               return (
                 <article
                   key={person.id}
-                  className="bg-white rounded-3xl border border-slate-200/85 p-4 sm:p-5 shadow-xs hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 group flex flex-col justify-between space-y-4"
+                  className="overflow-hidden bg-white rounded-3xl border border-slate-200/85 p-4 sm:p-5 shadow-xs hover:shadow-lg hover:-translate-y-0.5 transition-all duration-300 group flex flex-col justify-between space-y-4"
                 >
                   {/* الصف العلوي: الصورة الشخصية + الاسم + شارة التوفر */}
                   <div className="flex items-start justify-between gap-2.5">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="relative shrink-0">
-                        {person.avatar_url ? (
-                          <img
-                            src={person.avatar_url}
-                            alt={displayName}
-                            className="h-13 w-13 rounded-2xl object-cover bg-slate-100 border border-slate-200/70"
-                            onError={(e) => {
-                              e.currentTarget.style.display = 'none';
-                              e.currentTarget.nextElementSibling?.classList.remove('hidden');
-                            }}
-                          />
-                        ) : null}
-                        <div
-                          className={`flex h-13 w-13 items-center justify-center rounded-2xl bg-gradient-to-br from-[#312E81] to-[#0D9488] text-base font-extrabold text-white shadow-2xs ${
-                            person.avatar_url ? 'hidden' : ''
-                          }`}
-                        >
-                          {displayName.charAt(0)}
-                        </div>
+                        <TalentAvatar
+                          avatarUrl={person.avatar_url}
+                          displayName={displayName}
+                          size={48}
+                        />
                         {isAvailable && (
                           <span
                             title="متاح الآن"
@@ -623,11 +681,9 @@ export default function TalentsPage() {
 
                   {/* بطاقة البيانات الوسطى: الخبرة والمهارات */}
                   <div className="space-y-2.5 bg-slate-50/80 rounded-2xl p-3 border border-slate-100">
-                    {person.bio && (
-                      <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
-                        {person.bio}
-                      </p>
-                    )}
+                    <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
+                      {person.bio?.trim() || 'كادر جاهز للعمل الجزئي وتغطية الشفتات الفورية في مطاعم وكافيهات صنعاء.'}
+                    </p>
 
                     <div className="flex flex-wrap gap-1.5">
                       {(person.experience_years ?? 0) > 0 && (
@@ -637,14 +693,20 @@ export default function TalentsPage() {
                         </span>
                       )}
 
-                      {combinedTags.slice(0, 3).map((tag, idx) => (
-                        <span
-                          key={idx}
-                          className="px-2.5 py-1 rounded-xl bg-[#EEF2FF] text-[#312E81] border border-indigo-200/60 text-[11px] font-bold"
-                        >
-                          {tag}
+                      {combinedTags.length > 0 ? (
+                        combinedTags.slice(0, 3).map((tag, idx) => (
+                          <span
+                            key={idx}
+                            className="px-2.5 py-1 rounded-xl bg-[#EEF2FF] text-[#312E81] border border-indigo-200/60 text-[11px] font-bold"
+                          >
+                            {tag}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-xl bg-[#EEF2FF] text-[#312E81] border border-indigo-200/60 text-[11px] font-bold">
+                          تغطية شفتات فورية
                         </span>
-                      ))}
+                      )}
 
                       {combinedTags.length > 3 && (
                         <span className="px-2 py-1 text-[11px] font-bold text-slate-400">
@@ -675,11 +737,11 @@ export default function TalentsPage() {
                     ) : (
                       <button
                         type="button"
-                        onClick={() => handleDirectContact(person.id)}
+                        onClick={() => handleDirectContact(person)}
                         className="flex-1 py-2.5 px-3.5 rounded-xl bg-[#312E81] hover:bg-[#3730A3] text-white text-xs font-bold shadow-2xs transition-all flex items-center justify-center gap-1.5"
                       >
-                        <MessageSquare size={14} />
-                        <span>تواصل مباشر</span>
+                        {isBusiness ? <Send size={14} /> : <MessageSquare size={14} />}
+                        <span>{isBusiness ? 'طلب للعمل' : 'تواصل مباشر'}</span>
                       </button>
                     )}
                   </div>
@@ -690,9 +752,7 @@ export default function TalentsPage() {
         )}
       </div>
 
-      {/* =================================================================
-          4. نافذة التفاصيل السريعة للموظف (Talent Details Quick-View Modal)
-         ================================================================= */}
+      {/* 4. نافذة التفاصيل السريعة للموظف */}
       {detailPerson && (() => {
         const displayName = detailPerson.full_name?.trim() || 'موظف في مِهرة';
         const isSelf = profile?.id === detailPerson.id;
@@ -716,15 +776,17 @@ export default function TalentsPage() {
               <div className="w-10 h-1 bg-slate-200 rounded-full mx-auto sm:hidden" />
 
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#312E81] to-[#0D9488] text-white font-extrabold text-base flex items-center justify-center shrink-0">
-                    {displayName.charAt(0)}
-                  </div>
-                  <div>
-                    <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-1.5">
-                      <span>{displayName}</span>
+                <div className="flex items-center gap-3 min-w-0">
+                  <TalentAvatar
+                    avatarUrl={detailPerson.avatar_url}
+                    displayName={displayName}
+                    size={48}
+                  />
+                  <div className="min-w-0">
+                    <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-1.5 truncate">
+                      <span className="truncate">{displayName}</span>
                       {detailPerson.is_verified && (
-                        <span className="text-sky-600 text-xs font-bold">• موثق ✓</span>
+                        <span className="text-sky-600 text-xs font-bold shrink-0">• موثق ✓</span>
                       )}
                     </h3>
                     <p className="text-xs font-semibold text-slate-500 mt-0.5">
@@ -736,7 +798,7 @@ export default function TalentsPage() {
                 <button
                   type="button"
                   onClick={() => setDetailPerson(null)}
-                  className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center"
+                  className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-slate-800 flex items-center justify-center shrink-0"
                 >
                   <X size={16} />
                 </button>
@@ -795,14 +857,14 @@ export default function TalentsPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      const targetId = detailPerson.id;
+                      const target = detailPerson;
                       setDetailPerson(null);
-                      handleDirectContact(targetId);
+                      handleDirectContact(target);
                     }}
                     className="flex-1 py-3 rounded-2xl bg-[#312E81] hover:bg-[#3730A3] text-white text-xs font-bold shadow-sm transition-colors flex items-center justify-center gap-1.5"
                   >
-                    <MessageSquare size={15} />
-                    <span>تواصل مباشر الآن</span>
+                    {isBusiness ? <Send size={15} /> : <MessageSquare size={15} />}
+                    <span>{isBusiness ? 'إرسال طلب عمل الآن' : 'تواصل مباشر الآن'}</span>
                   </button>
                 )}
 

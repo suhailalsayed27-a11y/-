@@ -183,6 +183,37 @@ export default function ListingDetailPage() {
     setShowOrderModal(true);
   };
 
+  // إرسال إشعار فوري للكادر عند حجز شفت / خدمة
+  const notifyProviderNewOrder = async (orderId: string | null) => {
+    if (!listing?.provider_id || listing.provider_id === profile?.id) return;
+    const clientDisplayName = profile?.business_name || profile?.full_name || 'عميل في مِهرة';
+    const orderLink = orderId ? `/orders/${orderId}` : '/orders';
+    const title = 'لديك طلب حجز جديد مدفوع ومؤمّن!';
+    const body = `قام "${clientDisplayName}" بحجز "${listing.service_name}" وإيداع المبلغ في ضمان مِهرة. يرجى مراجعة الطلب وتأكيد البدء.`;
+
+    try {
+      await supabase.from('notifications').insert({
+        user_id: listing.provider_id,
+        type: 'order_update',
+        title,
+        body,
+        link: orderLink,
+        is_read: false,
+      });
+
+      await supabase.functions.invoke('send-push', {
+        body: {
+          user_id: listing.provider_id,
+          title,
+          body,
+          link: orderLink,
+        },
+      });
+    } catch {
+      // عدم إيقاف التوجيه إذا تعذر الإرسال الخارجي
+    }
+  };
+
   const handleOrder = async () => {
     if (!profile) {
       navigate('/auth/signin', { state: { from: `/listing/${id}` } });
@@ -199,6 +230,9 @@ export default function ListingDetailPage() {
     if (error) {
       setOrderStatus({ type: 'error', msg: error.message });
     } else {
+      const createdOrderId = typeof data === 'string' && data ? data : null;
+      void notifyProviderNewOrder(createdOrderId);
+
       setOrderStatus({ type: 'success' });
 
       setTimeout(() => {
@@ -206,8 +240,8 @@ export default function ListingDetailPage() {
         setOrderStatus({ type: 'idle' });
         setOrderNotes('');
 
-        if (data) {
-          navigate(`/orders/${data}`);
+        if (createdOrderId) {
+          navigate(`/orders/${createdOrderId}`);
         } else {
           navigate('/orders');
         }
