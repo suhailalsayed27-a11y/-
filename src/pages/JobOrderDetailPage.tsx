@@ -262,7 +262,7 @@ export default function JobOrderDetailPage() {
     setTimeout(() => setCopiedId(false), 2000);
   };
 
-  // إرسال إشعار فوري (داخل التطبيق + Push) للطرف الآخر عند أي تحديث لحالة طلب الشفت
+  // إرسال إشعار فوري (داخل التطبيق عبر RPC محمي + Push) للطرف الآخر عند أي تحديث لحالة طلب الشفت
   const sendJobOrderNotification = async (
     recipientId: string | undefined,
     title: string,
@@ -272,16 +272,15 @@ export default function JobOrderDetailPage() {
     const link = `/job-orders/${application.id}`;
 
     try {
-      await supabase.from('notifications').insert({
-        user_id: recipientId,
-        type: 'order_update',
-        title,
-        body,
-        link,
-        is_read: false,
+      await supabase.rpc('send_user_notification', {
+        p_user_id: recipientId,
+        p_type: 'order_update',
+        p_title: title,
+        p_body: body,
+        p_link: link,
       });
 
-      await supabase.functions.invoke('send-push', {
+      await supabase.functions.invoke('send-push-notification', {
         body: {
           user_id: recipientId,
           title,
@@ -340,99 +339,29 @@ export default function JobOrderDetailPage() {
     }
   };
 
-  // 2. دفع المنشأة من المحفظة وحجز المبلغ في الضمان
+  // 2. دفع المنشأة من المحفظة وحجز المبلغ في الضمان عبر الخادم (RPC محمي)
   const handlePayFromWallet = async () => {
     setActionLoading(true);
     setActionError(null);
     setInsufficientBalance(false);
 
     try {
-      const { data: walletAcc } = await supabase
-        .from('wallet_accounts')
-        .select('id, available_balance, pending_balance')
-        .eq('profile_id', profile.id)
-        .maybeSingle();
+      const { error } = await supabase.rpc('pay_job_application_escrow', {
+        p_application_id: application.id,
+      });
 
-      if (walletAcc) {
-        const available = Number(walletAcc.available_balance || 0);
-        if (available < businessTotal) {
-          setActionLoading(false);
+      if (error) {
+        if (error.message.includes('INSUFFICIENT_BALANCE')) {
           setInsufficientBalance(true);
           setActionError(
-            `رصيد محفظتك المتاح (${formatYER(available)} ر.ي) غير كافٍ لحجز إجمالي الشفت (${formatYER(businessTotal)} ر.ي).`
+            `رصيد محفظتك المتاح (${formatYER(walletBalance || 0)} ر.ي) غير كافٍ لحجز إجمالي الشفت (${formatYER(businessTotal)} ر.ي).`
           );
           return;
         }
-
-        const { error: walletUpdateErr } = await supabase
-          .from('wallet_accounts')
-          .update({
-            available_balance: available - businessTotal,
-            pending_balance: Number(walletAcc.pending_balance || 0) + businessTotal,
-          })
-          .eq('id', walletAcc.id);
-
-        if (walletUpdateErr) throw walletUpdateErr;
-      } else {
-        const candidateIds = Array.from(
-          new Set([session?.user?.id, profile.id].filter((v): v is string => Boolean(v)))
-        );
-        const { data: legacyWallet } = await supabase
-          .from('wallets')
-          .select('id, balance')
-          .in('user_id', candidateIds)
-          .limit(1)
-          .maybeSingle();
-
-        if (legacyWallet) {
-          const available = Number(legacyWallet.balance || 0);
-          if (available < businessTotal) {
-            setActionLoading(false);
-            setInsufficientBalance(true);
-            setActionError(
-              `رصيد محفظتك المتاح (${formatYER(available)} ر.ي) غير كافٍ لحجز إجمالي الشفت (${formatYER(businessTotal)} ر.ي).`
-            );
-            return;
-          }
-          await supabase
-            .from('wallets')
-            .update({ balance: available - businessTotal })
-            .eq('id', legacyWallet.id);
-        }
-      }
-
-      // تسجيل العملية في سجل معاملات محفظة المنشأة إن وجدت
-      const { data: bizLegacyWallet } = await supabase
-        .from('wallets')
-        .select('id')
-        .eq('user_id', profile.id)
-        .limit(1)
-        .maybeSingle();
-
-      if (bizLegacyWallet?.id) {
-        await supabase.from('wallet_transactions').insert({
-          wallet_id: bizLegacyWallet.id,
-          type: 'PAYMENT',
-          amount: -businessTotal,
-          status: 'completed',
-          reference_id: application.id,
-          description: `حجز أجر شفت: ${job.title} (${formattedOrderCode})`,
-        });
+        throw error;
       }
 
       const nowIso = new Date().toISOString();
-      const { error } = await supabase
-        .from('job_applications')
-        .update({
-          status: 'escrow_paid',
-          paid_at: nowIso,
-          payment_method: 'mahara_wallet',
-          updated_at: nowIso,
-        })
-        .eq('id', application.id);
-
-      if (error) throw error;
-
       void sendJobOrderNotification(
         application.applicant_id,
         `تم تأكيد الشفت وحجز أجرك بالضمان (${formattedOrderCode})`,
@@ -490,92 +419,19 @@ export default function JobOrderDetailPage() {
     }
   };
 
-  // 5. تأكيد المنشأة لإنجاز الشفت وتحويل صافي الأجر مباشرة إلى محفظة الكادر في مِهرة
+  // 5. تأكيد المنشأة لإنجاز الشفت وتحويل صافي الأجر مباشرة إلى محفظة الكادر عبر الخادم (RPC محمي)
   const handleConfirmCompletion = async () => {
     setActionLoading(true);
     setActionError(null);
 
     try {
-      const { data: bizWallet } = await supabase
-        .from('wallet_accounts')
-        .select('id, pending_balance, total_paid, total_fees')
-        .eq('profile_id', job.business_id)
-        .maybeSingle();
-
-      if (bizWallet) {
-        await supabase
-          .from('wallet_accounts')
-          .update({
-            pending_balance: Math.max(0, Number(bizWallet.pending_balance || 0) - businessTotal),
-            total_paid: Number(bizWallet.total_paid || 0) + businessTotal,
-            total_fees: Number(bizWallet.total_fees || 0) + platformFee,
-          })
-          .eq('id', bizWallet.id);
-      }
-
-      const { data: workerWallet } = await supabase
-        .from('wallet_accounts')
-        .select('id, available_balance, total_earnings, total_fees')
-        .eq('profile_id', application.applicant_id)
-        .maybeSingle();
-
-      if (workerWallet) {
-        await supabase
-          .from('wallet_accounts')
-          .update({
-            available_balance: Number(workerWallet.available_balance || 0) + workerNet,
-            total_earnings: Number(workerWallet.total_earnings || 0) + workerNet,
-            total_fees: Number(workerWallet.total_fees || 0) + platformFee,
-          })
-          .eq('id', workerWallet.id);
-      } else {
-        await supabase.from('wallet_accounts').insert({
-          profile_id: application.applicant_id,
-          available_balance: workerNet,
-          pending_balance: 0,
-          total_earnings: workerNet,
-          total_paid: 0,
-          total_withdrawn: 0,
-          total_fees: platformFee,
-          currency: 'YER',
-        });
-      }
-
-      const { data: workerLegacyWallet } = await supabase
-        .from('wallets')
-        .select('id, balance')
-        .eq('user_id', application.applicant_id)
-        .limit(1)
-        .maybeSingle();
-
-      if (workerLegacyWallet?.id) {
-        await supabase
-          .from('wallets')
-          .update({ balance: Number(workerLegacyWallet.balance || 0) + workerNet })
-          .eq('id', workerLegacyWallet.id);
-
-        await supabase.from('wallet_transactions').insert({
-          wallet_id: workerLegacyWallet.id,
-          type: 'EARNING',
-          amount: workerNet,
-          status: 'completed',
-          reference_id: application.id,
-          description: `مستحقات شفت: ${job.title} (${formattedOrderCode})`,
-        });
-      }
-
-      const nowIso = new Date().toISOString();
-      const { error } = await supabase
-        .from('job_applications')
-        .update({
-          status: 'completed',
-          confirmed_at: nowIso,
-          updated_at: nowIso,
-        })
-        .eq('id', application.id);
+      const { error } = await supabase.rpc('complete_job_application', {
+        p_application_id: application.id,
+      });
 
       if (error) throw error;
 
+      const nowIso = new Date().toISOString();
       void sendJobOrderNotification(
         application.applicant_id,
         `تم إيداع مستحقات الشفت في محفظتك (${formattedOrderCode})`,

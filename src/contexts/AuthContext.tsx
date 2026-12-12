@@ -45,7 +45,6 @@ function writeCachedProfile(prof: Profile | null) {
       localStorage.removeItem(CACHED_PROFILE_KEY);
       return;
     }
-    // حفظ نسخة خفيفة بدون أي بيانات ضخمة
     const safeCopy = { ...prof };
     if (safeCopy.avatar_url && safeCopy.avatar_url.startsWith('data:')) {
       safeCopy.avatar_url = null;
@@ -61,6 +60,18 @@ function clearPendingSignupStorage() {
   localStorage.removeItem('pending_city');
   localStorage.removeItem('pending_business_name');
   localStorage.removeItem('pending_business_type');
+}
+
+function clearStaleSupabaseTokens() {
+  try {
+    Object.keys(localStorage).forEach((key) => {
+      if (key.startsWith('sb-') && key.endsWith('-auth-token')) {
+        localStorage.removeItem(key);
+      }
+    });
+  } catch {
+    // تجاهل أخطاء الوصول للتخزين
+  }
 }
 
 function isAccountBlocked(prof: ExtendedProfile | null | undefined): boolean {
@@ -93,8 +104,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     supabase.auth
       .getSession()
-      .then(({ data }) => {
+      .then(async ({ data, error }) => {
         if (!mounted) return;
+
+        // إذا كانت الجلسة منتهية أو تالفة (Refresh Token Invalid)، نظفها بصمت لمنع أخطاء 400 المتكررة
+        if (error) {
+          clearStaleSupabaseTokens();
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+          setSession(null);
+          applyProfile(null);
+          setLoading(false);
+          return;
+        }
+
         setSession(data.session);
 
         if (data.session) {
@@ -105,7 +127,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
           if (matchesUser) {
             setProfile(cached);
-            // إنهاء حالة التحميل فوراً طالما الجلسة والبيانات المخزنة متطابقة، والتحديث يتم في الخلفية
             setLoading(false);
           } else if (cached) {
             applyProfile(null);
@@ -119,6 +140,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => {
         if (mounted) {
+          clearStaleSupabaseTokens();
+          applyProfile(null);
           setLoading(false);
         }
       });
@@ -134,6 +157,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         loadProfile(newSession.user, event === 'USER_UPDATED');
       } else {
+        if (event === 'SIGNED_OUT') {
+          clearStaleSupabaseTokens();
+        }
         loadingUserIdRef.current = null;
         loadedUserIdRef.current = null;
         pushSubscribedForRef.current = null;
@@ -148,7 +174,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // اشتراك لحظي (Realtime) لتحديث بيانات الملف الشخصي فوراً دون تحديث الصفحة
   useEffect(() => {
     const profileId = profile?.id;
     if (!profileId) return;
@@ -353,6 +378,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await supabase.auth.signOut();
     } finally {
+      clearStaleSupabaseTokens();
       loadingUserIdRef.current = null;
       loadedUserIdRef.current = null;
       pushSubscribedForRef.current = null;

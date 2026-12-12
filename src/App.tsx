@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   User, LogIn, Shield, Loader2, MessageSquare, Plus,
@@ -9,22 +9,24 @@ import { useNotifications } from '@/hooks/useNotifications';
 import Logo from '@/components/Logo';
 import NotificationBell from '@/components/NotificationBell';
 import HomePage from '@/pages/HomePage';
-import ServicesPage from '@/pages/ServicesPage';
-import ListingDetailPage from '@/pages/ListingDetailPage';
-import AddSkillPage from '@/pages/AddSkillPage';
-import CreateChoicePage from '@/pages/CreateChoicePage';
-import JobsPage from '@/pages/JobsPage';
-import PostJobPage from '@/pages/PostJobPage';
-import TalentsPage from '@/pages/TalentsPage';
-import OrdersPage from '@/pages/OrdersPage';
-import OrderDetailPage from '@/pages/OrderDetailPage';
-import JobOrderDetailPage from '@/pages/JobOrderDetailPage';
-import MessagesPage from '@/pages/MessagesPage';
-import NotificationsPage from '@/pages/NotificationsPage';
-import WalletPage from '@/pages/WalletPage';
-import ProfilePage from '@/pages/ProfilePage';
-import AuthPage from '@/pages/AuthPage';
-import AdminPage from '@/pages/AdminPage';
+
+// تحميل كسول للصفحات لتقليل حجم الحزمة الأولية وتسريع فتح التطبيق على الجوال
+const ServicesPage = lazy(() => import('@/pages/ServicesPage'));
+const ListingDetailPage = lazy(() => import('@/pages/ListingDetailPage'));
+const AddSkillPage = lazy(() => import('@/pages/AddSkillPage'));
+const CreateChoicePage = lazy(() => import('@/pages/CreateChoicePage'));
+const JobsPage = lazy(() => import('@/pages/JobsPage'));
+const PostJobPage = lazy(() => import('@/pages/PostJobPage'));
+const TalentsPage = lazy(() => import('@/pages/TalentsPage'));
+const OrdersPage = lazy(() => import('@/pages/OrdersPage'));
+const OrderDetailPage = lazy(() => import('@/pages/OrderDetailPage'));
+const JobOrderDetailPage = lazy(() => import('@/pages/JobOrderDetailPage'));
+const MessagesPage = lazy(() => import('@/pages/MessagesPage'));
+const NotificationsPage = lazy(() => import('@/pages/NotificationsPage'));
+const WalletPage = lazy(() => import('@/pages/WalletPage'));
+const ProfilePage = lazy(() => import('@/pages/ProfilePage'));
+const AuthPage = lazy(() => import('@/pages/AuthPage'));
+const AdminPage = lazy(() => import('@/pages/AdminPage'));
 
 function FullPageLoader() {
   return (
@@ -322,38 +324,40 @@ export default function App() {
       </header>
 
       <main className="flex-1 pb-24 md:pb-0">
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/services" element={<ServicesPage />} />
-          <Route path="/listing/:id" element={<ListingDetailPage />} />
-          <Route path="/listings/:id" element={<ListingDetailPage />} />
-          <Route path="/jobs" element={<JobsPage />} />
-          <Route path="/talents" element={<TalentsPage />} />
+        <Suspense fallback={<FullPageLoader />}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/services" element={<ServicesPage />} />
+            <Route path="/listing/:id" element={<ListingDetailPage />} />
+            <Route path="/listings/:id" element={<ListingDetailPage />} />
+            <Route path="/jobs" element={<JobsPage />} />
+            <Route path="/talents" element={<TalentsPage />} />
 
-          {/* مسارات المصادقة المتوافقة */}
-          <Route path="/auth" element={<AuthPage mode="signin" />} />
-          <Route path="/auth/signin" element={<AuthPage mode="signin" />} />
-          <Route path="/signup" element={<AuthPage mode="signup" />} />
-          <Route path="/auth/signup" element={<AuthPage mode="signup" />} />
-          <Route path="/auth/forgot" element={<AuthPage mode="forgot" />} />
+            {/* مسارات المصادقة المتوافقة */}
+            <Route path="/auth" element={<AuthPage mode="signin" />} />
+            <Route path="/auth/signin" element={<AuthPage mode="signin" />} />
+            <Route path="/signup" element={<AuthPage mode="signup" />} />
+            <Route path="/auth/signup" element={<AuthPage mode="signup" />} />
+            <Route path="/auth/forgot" element={<AuthPage mode="forgot" />} />
 
-          {/* مسارات محمية للمستخدمين المسجلين */}
-          <Route path="/create" element={<RequireAuth><CreateChoicePage /></RequireAuth>} />
-          <Route path="/add-skill" element={<RequireAuth><AddSkillPage /></RequireAuth>} />
-          <Route path="/post-job" element={<RequireAuth><PostJobPage /></RequireAuth>} />
-          <Route path="/orders" element={<RequireAuth><OrdersPage /></RequireAuth>} />
-          <Route path="/orders/:id" element={<RequireAuth><OrderDetailPage /></RequireAuth>} />
-          <Route path="/job-orders/:id" element={<RequireAuth><JobOrderDetailPage /></RequireAuth>} />
-          <Route path="/messages" element={<RequireAuth><MessagesPage /></RequireAuth>} />
-          <Route path="/notifications" element={<RequireAuth><NotificationsPage /></RequireAuth>} />
-          <Route path="/wallet" element={<RequireAuth><WalletPage /></RequireAuth>} />
-          <Route path="/profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
+            {/* مسارات محمية للمستخدمين المسجلين */}
+            <Route path="/create" element={<RequireAuth><CreateChoicePage /></RequireAuth>} />
+            <Route path="/add-skill" element={<RequireAuth><AddSkillPage /></RequireAuth>} />
+            <Route path="/post-job" element={<RequireAuth><PostJobPage /></RequireAuth>} />
+            <Route path="/orders" element={<RequireAuth><OrdersPage /></RequireAuth>} />
+            <Route path="/orders/:id" element={<RequireAuth><OrderDetailPage /></RequireAuth>} />
+            <Route path="/job-orders/:id" element={<RequireAuth><JobOrderDetailPage /></RequireAuth>} />
+            <Route path="/messages" element={<RequireAuth><MessagesPage /></RequireAuth>} />
+            <Route path="/notifications" element={<RequireAuth><NotificationsPage /></RequireAuth>} />
+            <Route path="/wallet" element={<RequireAuth><WalletPage /></RequireAuth>} />
+            <Route path="/profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
 
-          {/* مسار الإدارة المحمي */}
-          <Route path="/admin/*" element={<RequireAdmin><AdminPage /></RequireAdmin>} />
+            {/* مسار الإدارة المحمي */}
+            <Route path="/admin/*" element={<RequireAdmin><AdminPage /></RequireAdmin>} />
 
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
       </main>
 
       {/* شريط التنقل السفلي للجوال فقط مع تجويف مقعّر للزر العائم */}
@@ -362,7 +366,6 @@ export default function App() {
           aria-label="التنقل السفلي"
           className="md:hidden fixed bottom-0 inset-x-0 z-30 select-none"
         >
-          {/* خلفية الشريط مع التجويف المنحني في المنتصف */}
           <div
             className="pointer-events-none absolute inset-0 flex items-stretch drop-shadow-[0_-6px_18px_rgba(49,46,129,0.08)]"
             aria-hidden="true"
@@ -388,7 +391,6 @@ export default function App() {
             <div className="flex-1 rounded-tl-[22px] border-t border-slate-200/80 bg-white" />
           </div>
 
-          {/* زر الإضافة الدائري العائم (+) داخل التجويف بهوية مِهرة */}
           <button
             type="button"
             onClick={() => navigate(quickCreatePath)}
@@ -403,9 +405,7 @@ export default function App() {
             <Plus size={28} strokeWidth={2.8} />
           </button>
 
-          {/* عناصر التنقل الأربعة (2 يمين + مسافة التجويف + 2 يسار) */}
           <div className="relative z-10 mx-auto flex max-w-lg items-center justify-between px-2 pt-2 pb-[max(0.45rem,env(safe-area-inset-bottom))]">
-            {/* النصف الأيمن: الرئيسية + الخدمات */}
             <div className="flex flex-1 items-center justify-around">
               <Link
                 to="/"
@@ -455,10 +455,8 @@ export default function App() {
               </Link>
             </div>
 
-            {/* مساحة التجويف الأوسط للزر العائم */}
             <div className="w-[88px] shrink-0" aria-hidden="true" />
 
-            {/* النصف الأيسر: الوظائف + حسابي */}
             <div className="flex flex-1 items-center justify-around">
               <Link
                 to="/jobs"
