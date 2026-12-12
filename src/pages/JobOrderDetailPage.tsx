@@ -280,7 +280,7 @@ export default function JobOrderDetailPage() {
         p_link: link,
       });
 
-      await supabase.functions.invoke('send-push-notification', {
+      await supabase.functions.invoke('send-push', {
         body: {
           user_id: recipientId,
           title,

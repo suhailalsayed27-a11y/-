@@ -15,6 +15,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { formatYER } from '@/lib/commission';
 
 type WalletAccount = {
+  id?: string;
   available_balance: number;
   pending_balance: number;
   total_earnings: number;
@@ -27,6 +28,7 @@ type WalletAccount = {
 type WalletTransaction = {
   id: string;
   wallet_id: string | null;
+  wallet_account_id?: string | null;
   type: string | null;
   amount: number;
   status: string | null;
@@ -85,7 +87,7 @@ export default function WalletPage() {
     const [walletAccountRes, legacyWalletsRes, withdrawalsRes] = await Promise.all([
       supabase
         .from('wallet_accounts')
-        .select('available_balance, pending_balance, total_earnings, total_paid, total_withdrawn, total_fees, currency')
+        .select('id, available_balance, pending_balance, total_earnings, total_paid, total_withdrawn, total_fees, currency')
         .eq('profile_id', profile.id)
         .maybeSingle(),
       supabase
@@ -103,12 +105,20 @@ export default function WalletPage() {
     const legacyWallets = legacyWalletsRes.data || [];
     const walletIds = legacyWallets.map((w) => w.id).filter(Boolean);
 
-    let fetchedTransactions: WalletTransaction[] = [];
+    const txFilters: string[] = [];
+    if (walletAccountRes.data?.id) {
+      txFilters.push(`wallet_account_id.eq.${walletAccountRes.data.id}`);
+    }
     if (walletIds.length > 0) {
+      txFilters.push(`wallet_id.in.(${walletIds.join(',')})`);
+    }
+
+    let fetchedTransactions: WalletTransaction[] = [];
+    if (txFilters.length > 0) {
       const { data: txData } = await supabase
         .from('wallet_transactions')
-        .select('id, wallet_id, type, amount, status, reference_id, description, created_at')
-        .in('wallet_id', walletIds)
+        .select('id, wallet_id, wallet_account_id, type, amount, status, reference_id, description, created_at')
+        .or(txFilters.join(','))
         .order('created_at', { ascending: false })
         .limit(30);
 

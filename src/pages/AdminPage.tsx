@@ -3231,35 +3231,17 @@ function FinanceSection() {
 
     setAdjusting(true);
     try {
-      let wallet = wallets.find(
-        (w) => w.user_id === adjustWalletUser.id || (adjustWalletUser.auth_user_id && w.user_id === adjustWalletUser.auth_user_id)
-      );
-
-      if (!wallet) {
-        const { data: newWallet, error: createErr } = await supabase
-          .from('wallets')
-          .insert({ user_id: adjustWalletUser.id, balance: 0, currency: 'YER' })
-          .select()
-          .single();
-        if (createErr) throw createErr;
-        wallet = newWallet;
-      }
-
-      const currentBal = Number(wallet.balance || 0);
-      const nextBal = adjustType === 'deposit' ? currentBal + amt : Math.max(0, currentBal - amt);
-
-      const { error: balErr } = await supabase
-        .from('wallets')
-        .update({ balance: nextBal })
-        .eq('id', wallet.id);
-      if (balErr) throw balErr;
-
-      await supabase.from('wallet_transactions').insert({
-        wallet_id: wallet.id,
-        type: adjustType,
-        amount: amt,
-        status: 'completed',
+      const { error: rpcErr } = await supabase.rpc('admin_adjust_wallet', {
+        p_target_user_id: adjustWalletUser.id,
+        p_type: adjustType,
+        p_amount: amt,
+        p_description:
+          adjustType === 'deposit'
+            ? 'إيداع رصيد بواسطة الإدارة'
+            : 'سحب/خصم رصيد بواسطة الإدارة',
       });
+
+      if (rpcErr) throw rpcErr;
 
       setAdjustWalletUser(null);
       setAdjustAmount('');
@@ -3270,7 +3252,6 @@ function FinanceSection() {
       setAdjusting(false);
     }
   };
-
   const getTxTypeLabel = (type: string) => {
     const types: Record<string, string> = { deposit: 'إيداع', withdrawal: 'سحب', payment: 'دفع لشفت/خدمة', refund: 'استرداد', commission: 'عمولة مِهرة' };
     return types[type] || type;
