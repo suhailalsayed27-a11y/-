@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Briefcase, Search, MapPin, Plus, CheckCircle2, Loader2,
-  AlertCircle, Calendar, Users, X, BadgeCheck, ChevronsUpDown
+  AlertCircle, Calendar, Users, X, BadgeCheck, ChevronsUpDown, ArrowUpLeft
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -99,7 +99,8 @@ export default function JobsPage() {
   const [search, setSearch] = useState('');
   const [district, setDistrict] = useState('');
   const [jobType, setJobType] = useState('all');
-  const [appliedIds, setAppliedIds] = useState<string[]>([]);
+  // ربط معرّف الوظيفة بمعرّف طلب التقديم (job_id -> application.id)
+  const [appliedMap, setAppliedMap] = useState<Record<string, string>>({});
   const [applyingId, setApplyingId] = useState<string | null>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
   const [detailJob, setDetailJob] = useState<JobItem | null>(null);
@@ -153,16 +154,22 @@ export default function JobsPage() {
 
   const fetchMyApplications = useCallback(async () => {
     if (!profile?.id || isBusiness) {
-      setAppliedIds([]);
+      setAppliedMap({});
       return;
     }
     const { data } = await supabase
       .from('job_applications')
-      .select('job_id')
+      .select('id, job_id')
       .eq('applicant_id', profile.id);
 
     if (data) {
-      setAppliedIds(data.map((row) => row.job_id));
+      const nextMap: Record<string, string> = {};
+      for (const row of data) {
+        if (row.job_id && row.id) {
+          nextMap[row.job_id] = row.id;
+        }
+      }
+      setAppliedMap(nextMap);
     }
   }, [profile?.id, isBusiness]);
 
@@ -184,23 +191,50 @@ export default function JobsPage() {
       setApplyError('التقديم على الشفتات متاح لحسابات الأفراد فقط.');
       return;
     }
-    if (appliedIds.includes(jobId)) return;
+
+    // إذا كان قد قدّم مسبقاً، نقله مباشرة لصفحة تتبع الطلب
+    const existingAppId = appliedMap[jobId];
+    if (existingAppId) {
+      setDetailJob(null);
+      navigate(`/job-orders/${existingAppId}`);
+      return;
+    }
 
     setApplyingId(jobId);
-    const { error } = await supabase.from('job_applications').insert({
-      job_id: jobId,
-      applicant_id: profile.id,
-      status: 'pending',
-    });
+    const { data, error } = await supabase
+      .from('job_applications')
+      .insert({
+        job_id: jobId,
+        applicant_id: profile.id,
+        status: 'pending',
+      })
+      .select('id')
+      .single();
     setApplyingId(null);
 
-    if (!error) {
-      setAppliedIds((prev) => (prev.includes(jobId) ? prev : [...prev, jobId]));
-    } else if (error.code === '23505') {
-      setAppliedIds((prev) => (prev.includes(jobId) ? prev : [...prev, jobId]));
-    } else if (error.code === '42501') {
+    if (!error && data?.id) {
+      setAppliedMap((prev) => ({ ...prev, [jobId]: data.id }));
+      setDetailJob(null);
+      navigate(`/job-orders/${data.id}`);
+    } else if (error?.code === '23505') {
+      // في حال وجود تقديم سابق لم يُحدّث محلياً بعد
+      const { data: existingRow } = await supabase
+        .from('job_applications')
+        .select('id')
+        .eq('job_id', jobId)
+        .eq('applicant_id', profile.id)
+        .maybeSingle();
+
+      setDetailJob(null);
+      if (existingRow?.id) {
+        setAppliedMap((prev) => ({ ...prev, [jobId]: existingRow.id }));
+        navigate(`/job-orders/${existingRow.id}`);
+      } else {
+        navigate('/orders?tab=jobs');
+      }
+    } else if (error?.code === '42501') {
       setApplyError('التقديم على الشفتات متاح لحسابات الأفراد فقط.');
-    } else {
+    } else if (error) {
       setApplyError('تعذر إرسال طلب التقديم: ' + error.message);
     }
   };
@@ -417,7 +451,8 @@ export default function JobsPage() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filtered.map((job) => {
-              const applied = appliedIds.includes(job.id);
+              const applicationId = appliedMap[job.id];
+              const applied = Boolean(applicationId);
               const isApplying = applyingId === job.id;
               const venueName = job.business?.business_name || job.business?.full_name || 'مطعم / كافيه';
               const venueInitial = venueName.trim().charAt(0) || 'م';
@@ -527,18 +562,23 @@ export default function JobsPage() {
                       {!isBusiness && (
                         <button
                           type="button"
-                          disabled={applied || isApplying}
-                          onClick={() => handleApply(job.id)}
+                          disabled={isApplying}
+                          onClick={() =>
+                            applied
+                              ? navigate(`/job-orders/${applicationId}`)
+                              : handleApply(job.id)
+                          }
                           className={`px-3.5 py-2 rounded-xl text-xs font-bold shadow-2xs transition-all inline-flex items-center gap-1.5 ${
                             applied
-                              ? 'bg-emerald-600 text-white cursor-default'
+                              ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                               : 'bg-[#312E81] hover:bg-[#3730A3] text-white'
                           }`}
                         >
                           {applied ? (
                             <>
                               <CheckCircle2 size={14} />
-                              <span>تم التقديم ✓</span>
+                              <span>تتبّع الطلب</span>
+                              <ArrowUpLeft size={13} />
                             </>
                           ) : isApplying ? (
                             <Loader2 size={14} className="animate-spin" />
@@ -563,7 +603,8 @@ export default function JobsPage() {
         const venueName = detailJob.business?.business_name || detailJob.business?.full_name || 'مطعم / كافيه';
         const venueInitial = venueName.trim().charAt(0) || 'م';
         const isVerified = Boolean(detailJob.business?.is_verified || detailJob.business?.provider_verified);
-        const applied = appliedIds.includes(detailJob.id);
+        const applicationId = appliedMap[detailJob.id];
+        const applied = Boolean(applicationId);
         const isApplying = applyingId === detailJob.id;
         const shiftDates = Array.isArray(detailJob.shift_dates) ? detailJob.shift_dates.filter(Boolean) : [];
 
@@ -651,21 +692,26 @@ export default function JobsPage() {
                 {!isBusiness && (
                   <button
                     type="button"
-                    disabled={applied || isApplying}
-                    onClick={async () => {
-                      await handleApply(detailJob.id);
-                      setDetailJob(null);
+                    disabled={isApplying}
+                    onClick={() => {
+                      if (applied) {
+                        setDetailJob(null);
+                        navigate(`/job-orders/${applicationId}`);
+                      } else {
+                        handleApply(detailJob.id);
+                      }
                     }}
                     className={`flex-1 py-3 rounded-2xl text-xs font-bold shadow-sm transition-colors flex items-center justify-center gap-1.5 ${
                       applied
-                        ? 'bg-emerald-600 text-white'
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                         : 'bg-[#312E81] hover:bg-[#3730A3] text-white'
                     }`}
                   >
                     {applied ? (
                       <>
                         <CheckCircle2 size={15} />
-                        <span>تم التقديم ✓</span>
+                        <span>تتبّع حالة الطلب</span>
+                        <ArrowUpLeft size={14} />
                       </>
                     ) : isApplying ? (
                       <Loader2 size={15} className="animate-spin" />
