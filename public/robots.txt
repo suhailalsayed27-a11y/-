@@ -11,4 +11,4 @@ Disallow: /orders
 Disallow: /profile
 Disallow: /notifications
 
-Sitemap: https://mahara-platform1.vercel.app/sitemap.xml
+Sitemap: https://mihraplatform.com/sitemap.xml
