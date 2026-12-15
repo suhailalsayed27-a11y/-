@@ -1937,9 +1937,12 @@ interface VerifiableProfile {
   district?: string;
   bio?: string;
   experience_years?: number;
+  id_document_type?: string | null;
   id_front_url?: string | null;
   id_back_url?: string | null;
+  id_selfie_url?: string | null;
   verification_status?: string;
+  verification_rejection_reason?: string | null;
   is_verified?: boolean;
   created_at: string;
 }
@@ -1952,6 +1955,7 @@ function VerificationsSection() {
     profile: VerifiableProfile;
     frontUrl: string | null;
     backUrl: string | null;
+    selfieUrl: string | null;
   } | null>(null);
   const [loadingDocsId, setLoadingDocsId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<VerifiableProfile | null>(null);
@@ -1962,8 +1966,9 @@ function VerificationsSection() {
     setLoading(true);
     const { data } = await supabase
       .from('profiles')
-      .select('id, full_name, email, phone, city, district, bio, experience_years, id_front_url, id_back_url, verification_status, is_verified, created_at')
-      .neq('account_type', 'client')
+      .select(
+        'id, full_name, email, phone, city, district, bio, experience_years, id_document_type, id_front_url, id_back_url, id_selfie_url, verification_status, verification_rejection_reason, is_verified, created_at'
+      )
       .neq('account_type', 'business')
       .order('created_at', { ascending: false });
 
@@ -1976,31 +1981,32 @@ function VerificationsSection() {
   }, []);
 
   const openIdPreview = async (p: VerifiableProfile) => {
-    if (!p.id_front_url && !p.id_back_url) {
-      alert('لم يقم الكادر برفع صور البطاقة الشخصية بعد.');
+    if (!p.id_front_url && !p.id_back_url && !p.id_selfie_url) {
+      alert('لم يقم المستخدم برفع صور التوثيق بعد.');
       return;
     }
 
     setLoadingDocsId(p.id);
-    let frontUrl: string | null = null;
-    let backUrl: string | null = null;
 
-    if (p.id_front_url) {
-      const { data } = await supabase.storage
-        .from('identity_documents')
-        .createSignedUrl(p.id_front_url, 600);
-      frontUrl = data?.signedUrl || null;
-    }
-
-    if (p.id_back_url) {
-      const { data } = await supabase.storage
-        .from('identity_documents')
-        .createSignedUrl(p.id_back_url, 600);
-      backUrl = data?.signedUrl || null;
-    }
+    const [frontRes, backRes, selfieRes] = await Promise.all([
+      p.id_front_url
+        ? supabase.storage.from('identity_documents').createSignedUrl(p.id_front_url, 600)
+        : Promise.resolve({ data: null }),
+      p.id_back_url
+        ? supabase.storage.from('identity_documents').createSignedUrl(p.id_back_url, 600)
+        : Promise.resolve({ data: null }),
+      p.id_selfie_url
+        ? supabase.storage.from('identity_documents').createSignedUrl(p.id_selfie_url, 600)
+        : Promise.resolve({ data: null }),
+    ]);
 
     setLoadingDocsId(null);
-    setViewingDocs({ profile: p, frontUrl, backUrl });
+    setViewingDocs({
+      profile: p,
+      frontUrl: frontRes.data?.signedUrl || null,
+      backUrl: backRes.data?.signedUrl || null,
+      selfieUrl: selfieRes.data?.signedUrl || null,
+    });
   };
 
   const approveVerification = async (p: VerifiableProfile) => {
@@ -2012,6 +2018,8 @@ function VerificationsSection() {
         provider_verified: true,
         provider_status: 'approved',
         verification_status: 'verified',
+        verification_rejection_reason: null,
+        updated_at: new Date().toISOString(),
       })
       .eq('id', p.id);
 
@@ -2024,9 +2032,9 @@ function VerificationsSection() {
     await supabase.from('notifications').insert({
       user_id: p.id,
       type: 'system',
-      title: 'تم توثيق حسابك بنجاح ✓',
-      body: 'مبارك! تم التحقق من بطاقتك الشخصية وتفعيل شارة (موثق) بجانب اسمك لزيادة ثقة أصحاب المطاعم والكافيهات.',
-      link: '/profile',
+      title: 'تم توثيق هويتك بنجاح ✓',
+      body: 'مبارك! تم التحقق من هويتك وتفعيل حسابك. يمكنك الآن التقديم على جميع الشفتات المتاحة.',
+      link: '/jobs',
     });
 
     setActionBusy(false);
@@ -2037,6 +2045,7 @@ function VerificationsSection() {
   const confirmRejectVerification = async () => {
     if (!rejectTarget || !rejectReason.trim()) return;
     setActionBusy(true);
+    const reasonText = rejectReason.trim();
 
     const { error } = await supabase
       .from('profiles')
@@ -2044,6 +2053,8 @@ function VerificationsSection() {
         is_verified: false,
         provider_verified: false,
         verification_status: 'rejected',
+        verification_rejection_reason: reasonText,
+        updated_at: new Date().toISOString(),
       })
       .eq('id', rejectTarget.id);
 
@@ -2057,8 +2068,8 @@ function VerificationsSection() {
       user_id: rejectTarget.id,
       type: 'system',
       title: 'تم رفض طلب توثيق الهوية',
-      body: `لم يتم قبول توثيق هويتك. السبب: ${rejectReason.trim()}`,
-      link: '/profile',
+      body: `لم يتم قبول توثيق هويتك. السبب: ${reasonText}. اضغط لإعادة التصوير.`,
+      link: '/verify-identity',
     });
 
     setActionBusy(false);
@@ -2074,6 +2085,9 @@ function VerificationsSection() {
     return item.verification_status === filter;
   });
 
+  const getDocTypeLabel = (type?: string | null) =>
+    type === 'passport' ? 'جواز سفر' : 'بطاقة شخصية';
+
   if (loading) return <LoadingSpinner />;
 
   return (
@@ -2083,7 +2097,7 @@ function VerificationsSection() {
           {[
             { key: 'pending', label: `بانتظار المراجعة (${items.filter((i) => i.verification_status === 'pending').length})` },
             { key: 'verified', label: `موثقون (${items.filter((i) => i.is_verified).length})` },
-            { key: 'rejected', label: 'مرفوضة' },
+            { key: 'rejected', label: `مرفوضة (${items.filter((i) => i.verification_status === 'rejected').length})` },
             { key: 'all', label: 'الكل' },
           ].map((f) => (
             <button
@@ -2102,48 +2116,58 @@ function VerificationsSection() {
       <div className="space-y-3">
         {filtered.map((p) => (
           <div key={p.id} className="card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1 min-w-0 flex-1">
+            <div className="space-y-1.5 min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="font-bold text-slate-800">{p.full_name}</h3>
+                <span className="badge bg-indigo-50 text-indigo-700">
+                  {getDocTypeLabel(p.id_document_type)}
+                </span>
                 {p.is_verified ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-bold text-blue-700">
                     <ShieldCheck size={14} /> موثق
                   </span>
                 ) : p.verification_status === 'pending' ? (
-                  <span className="badge bg-accent-100 text-accent-700">بانتظار فحص البطاقة</span>
+                  <span className="badge bg-accent-100 text-accent-700">بانتظار فحص الوثائق</span>
                 ) : p.verification_status === 'rejected' ? (
                   <span className="badge bg-error-100 text-error-700">مرفوض</span>
                 ) : (
-                  <span className="badge bg-slate-100 text-slate-500">لم يرفع البطاقة</span>
+                  <span className="badge bg-slate-100 text-slate-500">لم يرفع الوثيقة</span>
                 )}
               </div>
 
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
                 <span>الموقع: {p.city || DEFAULT_CITY} {p.district ? `- ${p.district}` : ''}</span>
                 {p.phone && <span dir="ltr">{p.phone}</span>}
-                {typeof p.experience_years === 'number' && p.experience_years > 0 && (
-                  <span>الخبرة: {p.experience_years} سنوات</span>
-                )}
+                <span dir="ltr">{p.email}</span>
               </div>
 
-              <div className="flex items-center gap-3 pt-1 text-xs">
+              <div className="flex flex-wrap items-center gap-3 pt-0.5 text-xs">
                 <span className={p.id_front_url ? 'text-success-600 font-bold' : 'text-slate-400'}>
-                  {p.id_front_url ? '✓ الوجه الأمامي مرفوع' : '✗ الوجه الأمامي ناقص'}
+                  {p.id_front_url ? '✓ الوجه الأمامي' : '✗ الوجه الأمامي'}
                 </span>
                 <span className={p.id_back_url ? 'text-success-600 font-bold' : 'text-slate-400'}>
-                  {p.id_back_url ? '✓ الوجه الخلفي مرفوع' : '✗ الوجه الخلفي ناقص'}
+                  {p.id_back_url ? '✓ الوجه الخلفي' : '✗ الوجه الخلفي'}
+                </span>
+                <span className={p.id_selfie_url ? 'text-success-600 font-bold' : 'text-slate-400'}>
+                  {p.id_selfie_url ? '✓ سيلفي مع الوثيقة' : '✗ سيلفي مع الوثيقة'}
                 </span>
               </div>
+
+              {p.verification_status === 'rejected' && p.verification_rejection_reason && (
+                <p className="rounded-lg bg-error-50 px-3 py-1.5 text-xs text-error-700">
+                  <strong>سبب الرفض:</strong> {p.verification_rejection_reason}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 onClick={() => openIdPreview(p)}
-                disabled={loadingDocsId === p.id || (!p.id_front_url && !p.id_back_url)}
+                disabled={loadingDocsId === p.id || (!p.id_front_url && !p.id_back_url && !p.id_selfie_url)}
                 className="btn-ghost !bg-slate-100 !px-3 !py-2 !text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
               >
                 {loadingDocsId === p.id ? <Loader2 size={15} className="animate-spin" /> : <IdCard size={15} />}
-                فحص البطاقة
+                عرض الصور (3)
               </button>
 
               {!p.is_verified && (
@@ -2152,14 +2176,14 @@ function VerificationsSection() {
                   disabled={actionBusy}
                   className="btn-primary !px-3.5 !py-2 !text-xs flex items-center gap-1.5"
                 >
-                  <CheckCircle size={15} /> توثيق وتفعيل الشارة
+                  <CheckCircle size={15} /> قبول وتوثيق
                 </button>
               )}
 
               <button
                 onClick={() => {
                   setRejectTarget(p);
-                  setRejectReason('');
+                  setRejectReason(p.verification_rejection_reason || '');
                 }}
                 disabled={actionBusy}
                 className="btn-ghost !bg-error-50 !text-error-600 !px-3 !py-2 !text-xs font-bold flex items-center gap-1"
@@ -2172,20 +2196,28 @@ function VerificationsSection() {
         {filtered.length === 0 && <EmptyState text="لا توجد طلبات توثيق في هذا القسم" />}
       </div>
 
+      {/* نافذة فحص الصور الثلاث */}
       {viewingDocs && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
           onClick={() => setViewingDocs(null)}
         >
           <div
-            className="w-full max-w-3xl rounded-3xl bg-white p-6 max-h-[90vh] overflow-y-auto space-y-4"
+            className="w-full max-w-4xl rounded-3xl bg-white p-6 max-h-[92vh] overflow-y-auto space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-lg font-black text-slate-800">فحص البطاقة الشخصية: {viewingDocs.profile.full_name}</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-lg font-black text-slate-800">
+                    فحص وثائق: {viewingDocs.profile.full_name}
+                  </h3>
+                  <span className="badge bg-indigo-50 text-indigo-700">
+                    {getDocTypeLabel(viewingDocs.profile.id_document_type)}
+                  </span>
+                </div>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {viewingDocs.profile.city || DEFAULT_CITY} • {viewingDocs.profile.phone || ''}
+                  {viewingDocs.profile.city || DEFAULT_CITY} • {viewingDocs.profile.phone || ''} • {viewingDocs.profile.email}
                 </p>
               </div>
               <button onClick={() => setViewingDocs(null)} className="text-slate-400 hover:text-slate-600">
@@ -2193,30 +2225,49 @@ function VerificationsSection() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="rounded-2xl border border-slate-200 p-3 bg-slate-50">
-                <p className="text-xs font-bold text-slate-700 mb-2">الوجه الأمامي للبطاقة:</p>
+                <p className="text-xs font-bold text-slate-700 mb-2">1. الوجه الأمامي للوثيقة:</p>
                 {viewingDocs.frontUrl ? (
-                  <img
-                    src={viewingDocs.frontUrl}
-                    alt="الوجه الأمامي"
-                    className="w-full h-60 object-contain rounded-xl bg-white"
-                  />
+                  <a href={viewingDocs.frontUrl} target="_blank" rel="noopener noreferrer">
+                    <img
+                      src={viewingDocs.frontUrl}
+                      alt="الوجه الأمامي"
+                      className="w-full h-56 object-contain rounded-xl bg-white"
+                    />
+                  </a>
                 ) : (
-                  <div className="h-60 flex items-center justify-center text-xs text-slate-400">غير مرفوع</div>
+                  <div className="h-56 flex items-center justify-center text-xs text-slate-400">غير مرفوع</div>
                 )}
               </div>
 
               <div className="rounded-2xl border border-slate-200 p-3 bg-slate-50">
-                <p className="text-xs font-bold text-slate-700 mb-2">الوجه الخلفي للبطاقة:</p>
+                <p className="text-xs font-bold text-slate-700 mb-2">2. الوجه الخلفي للوثيقة:</p>
                 {viewingDocs.backUrl ? (
-                  <img
-                    src={viewingDocs.backUrl}
-                    alt="الوجه الخلفي"
-                    className="w-full h-60 object-contain rounded-xl bg-white"
-                  />
+                  <a href={viewingDocs.backUrl} target="_blank" rel="noopener noreferrer">
+                    <img
+                      src={viewingDocs.backUrl}
+                      alt="الوجه الخلفي"
+                      className="w-full h-56 object-contain rounded-xl bg-white"
+                    />
+                  </a>
                 ) : (
-                  <div className="h-60 flex items-center justify-center text-xs text-slate-400">غير مرفوع</div>
+                  <div className="h-56 flex items-center justify-center text-xs text-slate-400">غير مرفوع</div>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-indigo-200 p-3 bg-indigo-50/40">
+                <p className="text-xs font-bold text-[#312E81] mb-2">3. سيلفي الشخص مع الوثيقة:</p>
+                {viewingDocs.selfieUrl ? (
+                  <a href={viewingDocs.selfieUrl} target="_blank" rel="noopener noreferrer">
+                    <img
+                      src={viewingDocs.selfieUrl}
+                      alt="سيلفي مع الوثيقة"
+                      className="w-full h-56 object-contain rounded-xl bg-white"
+                    />
+                  </a>
+                ) : (
+                  <div className="h-56 flex items-center justify-center text-xs text-slate-400">غير مرفوع</div>
                 )}
               </div>
             </div>
@@ -2227,40 +2278,41 @@ function VerificationsSection() {
                 disabled={actionBusy}
                 className="btn-primary flex-1"
               >
-                <ShieldCheck size={18} /> اعتماد البيانات وتفعيل شارة (موثق)
+                <ShieldCheck size={18} /> قبول وتفعيل التوثيق ✓
               </button>
               <button
                 onClick={() => {
                   setRejectTarget(viewingDocs.profile);
-                  setRejectReason('');
+                  setRejectReason(viewingDocs.profile.verification_rejection_reason || '');
                 }}
                 disabled={actionBusy}
                 className="btn-ghost !bg-error-50 !text-error-600 flex-1"
               >
-                <XCircle size={18} /> رفض الطلب
+                <XCircle size={18} /> رفض الطلب مع السبب
               </button>
             </div>
           </div>
         </div>
       )}
 
+      {/* نافذة رفض الطلب مع السبب */}
       {rejectTarget && (
         <Modal
-          title="رفض طلب التوثيق"
+          title="رفض طلب توثيق الهوية"
           onClose={() => !actionBusy && setRejectTarget(null)}
         >
           <div className="space-y-4">
             <p className="text-sm text-slate-600">
-              الكادر: <strong className="text-slate-800">{rejectTarget.full_name}</strong>
+              المتقدم: <strong className="text-slate-800">{rejectTarget.full_name}</strong>
             </p>
             <div>
               <label className="block text-sm font-bold text-slate-700 mb-1.5">
-                سبب الرفض (سيصل كإشعار لصاحب الحساب لإعادة التصوير) *
+                سبب الرفض (سيظهر للمستخدم في صفحة التوثيق وفي الإشعارات) *
               </label>
               <textarea
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
-                placeholder="مثال: الصورة غير واضحة أو بيانات البطاقة غير مطابقة للاسم المسجل..."
+                placeholder="مثال: الصورة غير واضحة، أو الوجه غير مطابق لصورة البطاقة، يرجى إعادة التصوير في إضاءة جيدة..."
                 rows={3}
                 className="input-field resize-none"
                 autoFocus
@@ -2279,7 +2331,7 @@ function VerificationsSection() {
                 disabled={actionBusy || !rejectReason.trim()}
                 className="btn-primary flex-1 !bg-error-600 disabled:opacity-50"
               >
-                {actionBusy ? 'جاري الإرسال...' : 'تأكيد الرفض'}
+                {actionBusy ? 'جاري الإرسال...' : 'تأكيد الرفض وإرسال السبب'}
               </button>
             </div>
           </div>

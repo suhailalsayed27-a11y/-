@@ -27,6 +27,10 @@ const WalletPage = lazy(() => import('@/pages/WalletPage'));
 const ProfilePage = lazy(() => import('@/pages/ProfilePage'));
 const AuthPage = lazy(() => import('@/pages/AuthPage'));
 const AdminPage = lazy(() => import('@/pages/AdminPage'));
+const VerificationRequiredPage = lazy(() => import('@/pages/VerificationRequiredPage'));
+const VerifyIdentityPage = lazy(() => import('@/pages/VerifyIdentityPage'));
+const PrivacyPolicyPage = lazy(() => import('@/pages/PrivacyPolicyPage'));
+const TermsPage = lazy(() => import('@/pages/TermsPage'));
 
 function FullPageLoader() {
   return (
@@ -40,6 +44,14 @@ function RequireAuth({ children }: { children: JSX.Element }) {
   const { profile, loading } = useAuth();
   if (loading) return <FullPageLoader />;
   if (!profile) return <Navigate to="/auth" replace />;
+  return children;
+}
+
+function RequireBusiness({ children }: { children: JSX.Element }) {
+  const { profile, loading } = useAuth();
+  if (loading) return <FullPageLoader />;
+  if (!profile) return <Navigate to="/auth" replace />;
+  if ((profile.account_type as string) !== 'business') return <Navigate to="/jobs" replace />;
   return children;
 }
 
@@ -90,7 +102,7 @@ export default function App() {
       : '/create';
   const quickCreateLabel = isBusiness ? 'نشر شفت جديد' : 'نشر خدمة أو إضافة خبرة';
 
-  const hideBottomNav =
+  const isAdminOrAuth =
     location.pathname.startsWith('/admin') || location.pathname.startsWith('/auth');
 
   const isAccountActive =
@@ -343,7 +355,7 @@ export default function App() {
             {/* مسارات محمية للمستخدمين المسجلين */}
             <Route path="/create" element={<RequireAuth><CreateChoicePage /></RequireAuth>} />
             <Route path="/add-skill" element={<RequireAuth><AddSkillPage /></RequireAuth>} />
-            <Route path="/post-job" element={<RequireAuth><PostJobPage /></RequireAuth>} />
+            <Route path="/post-job" element={<RequireBusiness><PostJobPage /></RequireBusiness>} />
             <Route path="/orders" element={<RequireAuth><OrdersPage /></RequireAuth>} />
             <Route path="/orders/:id" element={<RequireAuth><OrderDetailPage /></RequireAuth>} />
             <Route path="/job-orders/:id" element={<RequireAuth><JobOrderDetailPage /></RequireAuth>} />
@@ -351,6 +363,12 @@ export default function App() {
             <Route path="/notifications" element={<RequireAuth><NotificationsPage /></RequireAuth>} />
             <Route path="/wallet" element={<RequireAuth><WalletPage /></RequireAuth>} />
             <Route path="/profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
+
+            {/* مسارات توثيق الهوية والصفحات القانونية */}
+            <Route path="/verification-required" element={<RequireAuth><VerificationRequiredPage /></RequireAuth>} />
+            <Route path="/verify-identity" element={<RequireAuth><VerifyIdentityPage /></RequireAuth>} />
+            <Route path="/privacy" element={<PrivacyPolicyPage />} />
+            <Route path="/terms" element={<TermsPage />} />
 
             {/* مسار الإدارة المحمي */}
             <Route path="/admin/*" element={<RequireAdmin><AdminPage /></RequireAdmin>} />
@@ -360,8 +378,25 @@ export default function App() {
         </Suspense>
       </main>
 
+      {/* شريط الحقوق والروابط القانونية */}
+      {!isAdminOrAuth && (
+        <footer className="border-t border-slate-200/80 bg-white py-4 px-4 text-center text-xs text-slate-500 pb-24 md:pb-5">
+          <div className="mx-auto max-w-6xl flex flex-wrap items-center justify-center gap-4">
+            <Link to="/privacy" className="hover:text-[#312E81] font-bold transition-colors">
+              سياسة الخصوصية
+            </Link>
+            <span className="text-slate-300">|</span>
+            <Link to="/terms" className="hover:text-[#312E81] font-bold transition-colors">
+              شروط الاستخدام
+            </Link>
+            <span className="text-slate-300">|</span>
+            <span>منصة مِهرة © {new Date().getFullYear()}</span>
+          </div>
+        </footer>
+      )}
+
       {/* شريط التنقل السفلي للجوال فقط مع تجويف مقعّر للزر العائم */}
-      {!hideBottomNav && (
+      {!isAdminOrAuth && (
         <nav
           aria-label="التنقل السفلي"
           className="md:hidden fixed bottom-0 inset-x-0 z-30 select-none"

@@ -192,6 +192,19 @@ export default function JobsPage() {
       return;
     }
 
+    // منع التقديم على الشفت إلا بعد توثيق الهوية وتحويله لصفحة التوضيح والتوثيق
+    if (!profile.is_verified) {
+      const selectedJob = jobs.find((j) => j.id === jobId);
+      setDetailJob(null);
+      navigate('/verification-required', {
+        state: {
+          jobTitle: selectedJob?.title,
+          returnTo: '/jobs',
+        },
+      });
+      return;
+    }
+
     // إذا كان قد قدّم مسبقاً، نقله مباشرة لصفحة تتبع الطلب
     const existingAppId = appliedMap[jobId];
     if (existingAppId) {
@@ -233,7 +246,14 @@ export default function JobsPage() {
         navigate('/orders?tab=jobs');
       }
     } else if (error?.code === '42501') {
-      setApplyError('التقديم على الشفتات متاح لحسابات الأفراد فقط.');
+      const selectedJob = jobs.find((j) => j.id === jobId);
+      setDetailJob(null);
+      navigate('/verification-required', {
+        state: {
+          jobTitle: selectedJob?.title,
+          returnTo: '/jobs',
+        },
+      });
     } else if (error) {
       setApplyError('تعذر إرسال طلب التقديم: ' + error.message);
     }
