@@ -1,8 +1,9 @@
-import { useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   User, LogIn, Shield, Loader2, MessageSquare, Plus,
-  BellRing, ShoppingCart, MessageCircle, Megaphone, X, ArrowLeft
+  BellRing, ShoppingCart, MessageCircle, Megaphone, X, ArrowLeft,
+  Mail, ExternalLink
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useNotifications } from '@/hooks/useNotifications';
@@ -31,6 +32,13 @@ const VerificationRequiredPage = lazy(() => import('@/pages/VerificationRequired
 const VerifyIdentityPage = lazy(() => import('@/pages/VerifyIdentityPage'));
 const PrivacyPolicyPage = lazy(() => import('@/pages/PrivacyPolicyPage'));
 const TermsPage = lazy(() => import('@/pages/TermsPage'));
+
+const SUPPORT_INFO = {
+  whatsappNumber: '967781919119',
+  email: 'Mihra.yemen@gmail.com',
+  instagramHandle: '@Mihra_platfrom',
+  instagramUrl: 'https://instagram.com/Mihra_platfrom',
+};
 
 function FullPageLoader() {
   return (
@@ -68,6 +76,7 @@ export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
   const { latestNotification, clearLatestNotification, markAsRead } = useNotifications();
+  const [comingSoonSocial, setComingSoonSocial] = useState<string | null>(null);
 
   useEffect(() => {
     if (!latestNotification) return;
@@ -91,8 +100,17 @@ export default function App() {
     }
   };
 
+  const handleComingSoonSocial = (name: string) => {
+    setComingSoonSocial(name);
+    setTimeout(() => {
+      setComingSoonSocial((prev) => (prev === name ? null : prev));
+    }, 2500);
+  };
+
   const isActive = (path: string) =>
     path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
+
+  const isHomePage = location.pathname === '/';
 
   const isBusiness = (profile?.account_type as string) === 'business';
   const quickCreatePath = !profile
@@ -107,6 +125,54 @@ export default function App() {
 
   const isAccountActive =
     isActive('/profile') || isActive('/orders') || isActive('/job-orders') || isActive('/wallet');
+
+  const comingSoonSocials = [
+    {
+      id: 'facebook',
+      name: 'فيسبوك',
+      icon: (
+        <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current">
+          <path d="M22 12c0-5.52-4.48-10-10-10S2 6.48 2 12c0 4.84 3.44 8.87 8 9.8V15H8v-3h2V9.5C10 7.57 11.57 6 13.5 6H16v3h-2c-.55 0-1 .45-1 1v2h3v3h-3v6.95c5.05-.5 9-4.76 9-9.95z" />
+        </svg>
+      ),
+    },
+    {
+      id: 'youtube',
+      name: 'يوتيوب',
+      icon: (
+        <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current">
+          <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+        </svg>
+      ),
+    },
+    {
+      id: 'tiktok',
+      name: 'تيك توك',
+      icon: (
+        <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current">
+          <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z" />
+        </svg>
+      ),
+    },
+    {
+      id: 'x',
+      name: 'اكس',
+      icon: (
+        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current">
+          <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+        </svg>
+      ),
+    },
+    {
+      id: 'threads',
+      name: 'ثريدز',
+      icon: (
+        <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2">
+          <path d="M19 12a7 7 0 1 0-7 7c3.87 0 7-2.69 7-6v-1.5a2.5 2.5 0 0 1-5 0V12a2 2 0 1 1-4 0 2 2 0 0 1 4 0" />
+        </svg>
+      ),
+    },
+  ];
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -378,19 +444,100 @@ export default function App() {
         </Suspense>
       </main>
 
-      {/* شريط الحقوق والروابط القانونية */}
+      {/* شريط التواصل والحقوق والروابط القانونية (يظهر على الجوال في الرئيسية فقط، وعلى الكمبيوتر دائماً) */}
       {!isAdminOrAuth && (
-        <footer className="border-t border-slate-200/80 bg-white py-4 px-4 text-center text-xs text-slate-500 pb-24 md:pb-5">
-          <div className="mx-auto max-w-6xl flex flex-wrap items-center justify-center gap-4">
-            <Link to="/privacy" className="hover:text-[#312E81] font-bold transition-colors">
-              سياسة الخصوصية
-            </Link>
-            <span className="text-slate-300">|</span>
-            <Link to="/terms" className="hover:text-[#312E81] font-bold transition-colors">
-              شروط الاستخدام
-            </Link>
-            <span className="text-slate-300">|</span>
-            <span>منصة مِهرة © {new Date().getFullYear()}</span>
+        <footer
+          className={`${
+            isHomePage ? 'block' : 'hidden md:block'
+          } border-t border-slate-200/80 bg-white text-xs text-slate-500 pb-24 md:pb-6`}
+        >
+          {/* قسم التواصل ومواقع التواصل على الكمبيوتر */}
+          <div className="hidden md:block mx-auto max-w-6xl px-6 pt-6 pb-5 border-b border-slate-100">
+            <div className="flex flex-col lg:flex-row items-center justify-between gap-5">
+              {/* الشعار والوصف */}
+              <div className="flex items-center gap-3">
+                <Logo />
+                <span className="text-slate-300">|</span>
+                <span className="text-xs font-bold text-slate-500">
+                  منصة الشفتات والأعمال الجزئية والخدمات في صنعاء
+                </span>
+              </div>
+
+              {/* قنوات التواصل (واتساب وإيميل) */}
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <a
+                  href={`https://wa.me/${SUPPORT_INFO.whatsappNumber}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-50/80 hover:bg-teal-100 border border-teal-200/70 px-3.5 py-2 text-xs font-bold text-[#0D9488] transition-colors"
+                >
+                  <MessageCircle size={14} />
+                  <span>واتساب خدمة العملاء</span>
+                </a>
+
+                <a
+                  href={`mailto:${SUPPORT_INFO.email}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 hover:bg-[#EEF2FF] border border-slate-200/80 hover:border-[#312E81]/30 px-3.5 py-2 text-xs font-bold text-slate-700 hover:text-[#312E81] transition-colors"
+                >
+                  <Mail size={14} className="text-[#312E81]" />
+                  <span dir="ltr">{SUPPORT_INFO.email}</span>
+                </a>
+              </div>
+
+              {/* حسابات مواقع التواصل */}
+              <div className="flex flex-col items-end gap-1.5">
+                <div className="flex items-center gap-2">
+                  <a
+                    href={SUPPORT_INFO.instagramUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`انستجرام ${SUPPORT_INFO.instagramHandle}`}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-tr from-amber-500 via-pink-600 to-purple-600 px-3 py-2 text-xs font-bold text-white shadow-xs hover:opacity-95 transition-opacity"
+                  >
+                    <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2">
+                      <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+                      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                      <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+                    </svg>
+                    <span dir="ltr">{SUPPORT_INFO.instagramHandle}</span>
+                    <ExternalLink size={12} />
+                  </a>
+
+                  {comingSoonSocials.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleComingSoonSocial(item.name)}
+                      title={`${item.name} (قريباً)`}
+                      className="flex h-8.5 w-8.5 items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-500 transition-colors"
+                    >
+                      {item.icon}
+                    </button>
+                  ))}
+                </div>
+
+                {comingSoonSocial && (
+                  <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-lg">
+                    حساب مِهرة على {comingSoonSocial} — قريباً
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* السطر السفلي: سياسة الخصوصية وشروط الاستخدام والحقوق */}
+          <div className="mx-auto max-w-6xl px-4 pt-4 text-center">
+            <div className="flex flex-wrap items-center justify-center gap-4">
+              <Link to="/privacy" className="hover:text-[#312E81] font-bold transition-colors">
+                سياسة الخصوصية
+              </Link>
+              <span className="text-slate-300">|</span>
+              <Link to="/terms" className="hover:text-[#312E81] font-bold transition-colors">
+                شروط الاستخدام
+              </Link>
+              <span className="text-slate-300">|</span>
+              <span>منصة مِهرة © {new Date().getFullYear()} — جميع الحقوق محفوظة</span>
+            </div>
           </div>
         </footer>
       )}

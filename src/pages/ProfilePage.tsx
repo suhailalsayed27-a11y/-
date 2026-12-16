@@ -5,7 +5,8 @@ import {
   Camera, X, CheckCircle, Loader2, AlertCircle, Wallet as WalletIcon,
   ArrowRightLeft, Edit3, Trash2, RefreshCw, IdCard, Upload, Clock,
   Users, MessageSquare, UserCheck, XCircle, Eye, EyeOff,
-  ChevronDown, Share2, UserCog, Sparkles, History
+  ChevronDown, ChevronLeft, Share2, UserCog, Sparkles, History,
+  Headphones, Mail, MessageCircle, ExternalLink
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -20,7 +21,7 @@ import type { Listing, Order, Review } from '@/types';
 import { formatYER } from '@/lib/commission';
 import ListingCard from '@/components/ListingCard';
 
-type Tab = 'services' | 'jobs' | 'orders' | 'reviews' | 'edit' | 'wallet';
+type Tab = 'services' | 'jobs' | 'orders' | 'reviews' | 'edit' | 'wallet' | 'support';
 type UserListing = Listing & { rejection_reason?: string | null };
 
 const ALL_SANAA_DISTRICTS = Array.from(
@@ -54,6 +55,13 @@ const JOB_TYPE_LABELS: Record<string, string> = {
   part_time: 'دوام جزئي (Part-Time)',
   temporary: 'عمل مؤقت / يومي',
   full_time: 'دوام كامل',
+};
+
+const SUPPORT_INFO = {
+  whatsappNumber: '967781919119',
+  email: 'Mihra.yemen@gmail.com',
+  instagramHandle: '@Mihra_platfrom',
+  instagramUrl: 'https://instagram.com/Mihra_platfrom',
 };
 
 // ضغط الصورة وتحويلها إلى ArrayBuffer بصيغة JPEG لتسريع الرفع وتفادي أخطاء Safari iOS
@@ -123,6 +131,8 @@ export default function ProfilePage() {
   const [openSection, setOpenSection] = useState<Tab | null>(null);
   const [showBalance, setShowBalance] = useState<boolean>(false);
   const [shareCopied, setShareCopied] = useState<boolean>(false);
+  const [showSocialModal, setShowSocialModal] = useState<boolean>(false);
+  const [comingSoonPlatform, setComingSoonPlatform] = useState<string | null>(null);
 
   // مراجع التمرير الانسيابي والتنقل
   const carouselRef = useRef<HTMLDivElement>(null);
@@ -208,7 +218,7 @@ export default function ProfilePage() {
         target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }, 150);
       setSearchParams({}, { replace: true });
-    } else if (tabParam && ['services', 'jobs', 'orders', 'reviews', 'edit', 'wallet'].includes(tabParam)) {
+    } else if (tabParam && ['services', 'jobs', 'orders', 'reviews', 'edit', 'wallet', 'support'].includes(tabParam)) {
       setOpenSection(tabParam);
       setSearchParams({}, { replace: true });
     }
@@ -713,7 +723,7 @@ export default function ProfilePage() {
     const shareUrl = window.location.origin;
     const shareData = {
       title: 'منصة مِهرة',
-      text: 'منصة مِهرة للشفتات والأعمال الجزئية للمطاعم والكافيهات في صنعاء',
+      text: 'منصة مِهرة للشفتات والأعمال الجزئية للمطاعم والكافيهات والخدمات في صنعاء',
       url: shareUrl,
     };
 
@@ -1187,6 +1197,69 @@ export default function ProfilePage() {
     </div>
   );
 
+  const renderSupportSection = () => (
+    <div className="rounded-2xl bg-white border border-slate-200/80 divide-y divide-slate-100 overflow-hidden">
+      {/* 1. خدمة العملاء (واتساب + بريد إلكتروني) */}
+      <div className="p-4 flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EEF2FF] text-[#312E81]">
+              <MessageCircle size={18} />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-slate-800">خدمة العملاء</p>
+              <p className="text-xs text-slate-500 mt-0.5 select-all" dir="ltr">
+                {SUPPORT_INFO.email}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <a
+              href={`https://wa.me/${SUPPORT_INFO.whatsappNumber}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-50 text-[#0D9488] border border-teal-200/70 hover:bg-teal-100 px-3 py-1.5 text-xs font-bold transition-colors"
+            >
+              <MessageCircle size={14} />
+              واتساب
+            </a>
+            <a
+              href={`mailto:${SUPPORT_INFO.email}`}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#EEF2FF] text-[#312E81] hover:bg-indigo-100 px-3 py-1.5 text-xs font-bold transition-colors"
+            >
+              <Mail size={14} />
+              إيميل
+            </a>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. مواقع التواصل (تفتح نافذة الحسابات الرسمية) */}
+      <button
+        type="button"
+        onClick={() => {
+          setComingSoonPlatform(null);
+          setShowSocialModal(true);
+        }}
+        className="w-full p-4 flex items-center justify-between gap-3 text-right hover:bg-slate-50/80 transition-colors"
+      >
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EEF2FF] text-[#312E81]">
+            <Share2 size={18} />
+          </div>
+          <div>
+            <p className="text-sm font-bold text-slate-800">مواقع التواصل</p>
+            <p className="text-xs text-slate-500 mt-0.5" dir="ltr">
+              {SUPPORT_INFO.instagramHandle}
+            </p>
+          </div>
+        </div>
+        <ChevronLeft size={18} className="text-slate-400 shrink-0" />
+      </button>
+    </div>
+  );
+
   const renderEditAndVerificationSection = (isDesktop = false) => (
     <div className="space-y-5 md:space-y-6">
       {/* قسم توثيق الهوية الشخصية للأفراد */}
@@ -1600,6 +1673,13 @@ export default function ProfilePage() {
           count: transactions.length,
           renderContent: () => renderWalletSection(),
         },
+        {
+          key: 'support',
+          label: 'الدعم والمساعدة',
+          subtitle: 'خدمة العملاء ومواقع التواصل',
+          icon: Headphones,
+          renderContent: () => renderSupportSection(),
+        },
       ]
     : [
         {
@@ -1649,6 +1729,13 @@ export default function ProfilePage() {
           icon: Star,
           count: myReviews.length,
           renderContent: () => renderReviewsSection(),
+        },
+        {
+          key: 'support',
+          label: 'الدعم والمساعدة',
+          subtitle: 'خدمة العملاء ومواقع التواصل',
+          icon: Headphones,
+          renderContent: () => renderSupportSection(),
         },
       ];
 
@@ -1833,7 +1920,7 @@ export default function ProfilePage() {
           اضغط لتعديل البيانات والخبرة
         </span>
 
-        <span className="rounded-lg bg-white/15 px-2.5 py-0.5 text-[10px] md:text-[11px] font-bold text-white/90">
+        <span className="rounded-lg bg-white/15 px-2.5 py-0.5 text-[10px] md:text-11px font-bold text-white/90">
           {isVerified ? 'موثق ✓' : verificationStatus === 'pending' ? 'قيد المراجعة' : 'غير موثق'}
         </span>
       </div>
@@ -1958,6 +2045,72 @@ export default function ProfilePage() {
     </div>
   );
 
+  const socialPlatforms = [
+    {
+      id: 'facebook',
+      name: 'فيسبوك',
+      active: false,
+      icon: (
+        <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
+          <path d="M22 12c0-5.52-4.48-10-10-10S2 6.48 2 12c0 4.84 3.44 8.87 8 9.8V15H8v-3h2V9.5C10 7.57 11.57 6 13.5 6H16v3h-2c-.55 0-1 .45-1 1v2h3v3h-3v6.95c5.05-.5 9-4.76 9-9.95z" />
+        </svg>
+      ),
+    },
+    {
+      id: 'instagram',
+      name: 'انستجرام',
+      active: true,
+      url: SUPPORT_INFO.instagramUrl,
+      icon: (
+        <svg viewBox="0 0 24 24" className="w-6 h-6 fill-none stroke-current" strokeWidth="2">
+          <rect x="2" y="2" width="20" height="20" rx="5" ry="5" />
+          <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+          <line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />
+        </svg>
+      ),
+    },
+    {
+      id: 'youtube',
+      name: 'يوتيوب',
+      active: false,
+      icon: (
+        <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
+          <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+        </svg>
+      ),
+    },
+    {
+      id: 'tiktok',
+      name: 'تيك توك',
+      active: false,
+      icon: (
+        <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current">
+          <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z" />
+        </svg>
+      ),
+    },
+    {
+      id: 'x',
+      name: 'اكس',
+      active: false,
+      icon: (
+        <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current">
+          <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+        </svg>
+      ),
+    },
+    {
+      id: 'threads',
+      name: 'ثريدز',
+      active: false,
+      icon: (
+        <svg viewBox="0 0 24 24" className="w-6 h-6 fill-none stroke-current" strokeWidth="2">
+          <path d="M19 12a7 7 0 1 0-7 7c3.87 0 7-2.69 7-6v-1.5a2.5 2.5 0 0 1-5 0V12a2 2 0 1 1-4 0 2 2 0 0 1 4 0" />
+        </svg>
+      ),
+    },
+  ];
+
   return (
     <div className="pb-24 md:pb-12 overflow-x-hidden">
       {/* واجهة الجوال */}
@@ -2016,6 +2169,105 @@ export default function ProfilePage() {
 
         {renderAccordionMenu(true)}
       </div>
+
+      {/* نافذة مواقع التواصل الرسمية */}
+      {showSocialModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+          onClick={() => setShowSocialModal(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-6 shadow-2xl animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* الشريط العلوي للنافذة */}
+            <div className="flex items-center justify-between mb-5">
+              <button
+                type="button"
+                onClick={() => setShowSocialModal(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors"
+                aria-label="إغلاق"
+              >
+                <X size={19} />
+              </button>
+              <span className="text-base font-black text-slate-800">مواقع التواصل</span>
+              <div className="w-9" />
+            </div>
+
+            {/* شعار المنصة والعنوان */}
+            <div className="flex flex-col items-center text-center mb-6">
+              <div className="flex items-center gap-2.5 rounded-2xl bg-gradient-to-br from-[#312E81] to-[#0D9488] px-4 py-2.5 text-white shadow-md mb-3">
+                <img
+                  src="/logo.png"
+                  alt="مِهرة"
+                  className="h-7 w-7 object-contain brightness-0 invert"
+                />
+                <span className="text-lg font-black tracking-tight">مِهرة</span>
+              </div>
+              <h3 className="text-lg font-black text-slate-800 leading-snug">
+                حساباتنا الرسمية
+                <br />
+                على مواقع التواصل
+              </h3>
+            </div>
+
+            {/* شبكة المنصات (عمودان) */}
+            <div className="grid grid-cols-2 gap-3 mb-5">
+              {socialPlatforms.map((platform) =>
+                platform.active ? (
+                  <a
+                    key={platform.id}
+                    href={platform.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="relative flex flex-col items-center justify-center gap-2 rounded-2xl bg-slate-50 hover:bg-[#EEF2FF] border-2 border-[#312E81]/20 hover:border-[#312E81] p-4 transition-all group"
+                  >
+                    <span className="absolute top-2.5 left-2.5 text-[#312E81] opacity-70 group-hover:opacity-100">
+                      <ExternalLink size={13} />
+                    </span>
+                    <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-500 via-pink-600 to-purple-600 text-white shadow-sm">
+                      {platform.icon}
+                    </div>
+                    <span className="text-sm font-black text-slate-800">{platform.name}</span>
+                    <span className="text-[11px] font-bold text-[#312E81]" dir="ltr">
+                      {SUPPORT_INFO.instagramHandle}
+                    </span>
+                  </a>
+                ) : (
+                  <button
+                    key={platform.id}
+                    type="button"
+                    onClick={() => setComingSoonPlatform(platform.name)}
+                    className="relative flex flex-col items-center justify-center gap-2 rounded-2xl bg-slate-50/80 hover:bg-slate-100 border border-slate-200/80 p-4 transition-colors"
+                  >
+                    <span className="absolute top-2 left-2 rounded-full bg-slate-200/90 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                      قريباً
+                    </span>
+                    <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-200/70 text-slate-500">
+                      {platform.icon}
+                    </div>
+                    <span className="text-sm font-bold text-slate-600">{platform.name}</span>
+                    <span className="text-[11px] text-slate-400">قريباً</span>
+                  </button>
+                )
+              )}
+            </div>
+
+            {/* إشعار عند الضغط على منصة قريباً */}
+            {comingSoonPlatform && (
+              <div className="mb-4 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-center text-xs font-bold text-amber-800">
+                حساب منصة مِهرة الرسمي على {comingSoonPlatform} سيتم إطلاقه قريباً!
+              </div>
+            )}
+
+            {/* تنبيه الأمان أسفل النافذة */}
+            <p className="text-center text-xs leading-relaxed text-slate-500 px-2">
+              <span className="font-black text-rose-600">تنبيه: </span>
+              لا تتعامل مع أي حسابات غير مذكورة في هذه القائمة لضمان أمان حسابك وحقوقك.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* نافذة المتقدمين للشفت */}
       {selectedJobApplicants && (
