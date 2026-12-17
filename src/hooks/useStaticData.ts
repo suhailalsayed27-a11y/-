@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
+import { getCached, setCached } from '@/lib/cache';
 import { DEFAULT_CITY } from '@/types';
 import type { Category, City, ServiceCatalogItem } from '@/types';
 
@@ -10,18 +11,35 @@ interface StaticCache {
   loaded: boolean;
 }
 
+const STATIC_CACHE_KEY = 'static_data_v1';
+const STATIC_CACHE_TTL_MS = 1000 * 60 * 30; // 30 دقيقة
+
 const DEFAULT_SANAA_CITY: City = {
   id: 'sanaa',
   name: DEFAULT_CITY,
   sort_order: 1,
 } as City;
 
-let memoryCache: StaticCache = {
-  categories: [],
-  cities: [DEFAULT_SANAA_CITY],
-  services: [],
-  loaded: false,
-};
+function getInitialCache(): StaticCache {
+  const cached = getCached<StaticCache>(STATIC_CACHE_KEY);
+  if (cached && cached.loaded && cached.categories.length > 0) {
+    return {
+      categories: cached.categories,
+      cities: cached.cities?.length > 0 ? cached.cities : [DEFAULT_SANAA_CITY],
+      services: cached.services || [],
+      loaded: true,
+    };
+  }
+
+  return {
+    categories: [],
+    cities: [DEFAULT_SANAA_CITY],
+    services: [],
+    loaded: false,
+  };
+}
+
+let memoryCache: StaticCache = getInitialCache();
 
 let inflightPromise: Promise<StaticCache> | null = null;
 let realtimeInitialized = false;
@@ -56,6 +74,9 @@ async function fetchStaticData(force = false): Promise<StaticCache> {
         services: (svcRes.data as ServiceCatalogItem[]) || memoryCache.services,
         loaded: true,
       };
+
+      // حفظ البيانات في localStorage لتسريع الفتح عند تحديث الصفحة
+      setCached(STATIC_CACHE_KEY, memoryCache, STATIC_CACHE_TTL_MS);
 
       notifyListeners();
       return memoryCache;

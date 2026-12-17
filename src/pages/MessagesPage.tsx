@@ -12,6 +12,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { canPerformAction } from '@/lib/rateLimit';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Conversation, Message, Profile } from '@/types';
 
@@ -375,10 +376,15 @@ export default function MessagesPage() {
     el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
   };
 
-  // إرسال فوري وسلس (Optimistic UI)
+  // إرسال فوري وسلس (Optimistic UI) + Rate Limiting (بحد أقصى 5 رسائل كل 5 ثوانٍ)
   const handleSend = async () => {
     const body = newMessage.trim();
     if (!body || !selectedId || !profile) return;
+
+    if (!canPerformAction('send_message', 5, 5000)) {
+      setSendError('أرسلت عدة رسائل بسرعة، انتظر لحظة وحاول مجدداً.');
+      return;
+    }
 
     setSendError(null);
     setNewMessage('');
