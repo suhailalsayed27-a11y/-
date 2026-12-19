@@ -183,13 +183,13 @@ export default function ListingDetailPage() {
     setShowOrderModal(true);
   };
 
-  // إرسال إشعار فوري للكادر عند حجز شفت / خدمة
+  // طلب الخدمة إرسال إشعار فوري للكادر عندح
   const notifyProviderNewOrder = async (orderId: string | null) => {
     if (!listing?.provider_id || listing.provider_id === profile?.id) return;
     const clientDisplayName = profile?.business_name || profile?.full_name || 'عميل في مِهرة';
     const orderLink = orderId ? `/orders/${orderId}` : '/orders';
-    const title = 'لديك طلب حجز جديد مدفوع ومؤمّن!';
-    const body = `قام "${clientDisplayName}" بحجز "${listing.service_name}" وإيداع المبلغ في ضمان مِهرة. يرجى مراجعة الطلب وتأكيد البدء.`;
+    const title = 'لديك طلب خدمة جديد مدفوع ومؤمّن!';
+    const body = `قام "${clientDisplayName}" بطلب "${listing.service_name} وإيداع المبلغ في ضمان مِهرة. يرجى مراجعة الطلب وتأكيد البدء.`;
 
     try {
       await supabase.from('notifications').insert({
@@ -508,7 +508,7 @@ export default function ListingDetailPage() {
                   className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-gradient-to-l from-[#3730A3] to-[#0D9488] hover:opacity-95 text-white text-xs sm:text-sm font-extrabold shadow-sm transition-all active:scale-[0.98]"
                 >
                   <ShoppingCart size={18} />
-                  <span>حجز شفت / خدمة</span>
+                  <span>طلب الخدمة</span>
                 </button>
               </div>
             ) : null}
@@ -635,7 +635,7 @@ export default function ListingDetailPage() {
                 <>
                   <div className="flex items-start justify-between gap-2 mb-4">
                     <div>
-                      <h3 className="text-lg font-black text-slate-900">ملخص طلب الحجز</h3>
+                      <h3 className="text-lg font-black text-slate-900">ملخص طلب الخدمة</h3>
                       <p className="text-xs text-slate-500 mt-0.5">
                         {listing.service_name} — <span className="font-bold text-slate-700">{providerName}</span>
                       </p>
@@ -707,7 +707,7 @@ export default function ListingDetailPage() {
                       </div>
                       {walletBalance !== null && !hasEnoughBalance ? (
                         <p className="mt-2 text-xs text-rose-700 font-bold leading-relaxed">
-                          رصيدك الحالي غير كافٍ لإتمام الحجز.{' '}
+                         رصيدك الحالي غير كافٍ لإتمام الطلب.{' '}
                           <Link to="/wallet" className="underline font-extrabold">
                             اشحن محفظتك أولاً
                           </Link>
@@ -748,7 +748,7 @@ export default function ListingDetailPage() {
                         ) : (
                           <>
                             <ShoppingCart size={17} />
-                            <span>دفع وتأكيد الحجز</span>
+                            <span>دفع وتأكيد الطلب</span>
                           </>
                         )}
                       </button>

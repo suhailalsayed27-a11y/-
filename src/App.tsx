@@ -123,6 +123,9 @@ export default function App() {
   const isAdminOrAuth =
     location.pathname.startsWith('/admin') || location.pathname.startsWith('/auth');
 
+  const isInsideChat =
+    location.pathname === '/messages' && location.search.includes('conv=');
+
   const isAccountActive =
     isActive('/profile') || isActive('/orders') || isActive('/job-orders') || isActive('/wallet');
 
@@ -252,8 +255,12 @@ export default function App() {
         </div>
       )}
 
-      {/* الشريط العلوي للكمبيوتر والجوال */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/85 shadow-[0_2px_16px_rgba(49,46,129,0.04)]">
+      {/* الشريط العلوي للكمبيوتر والجوال (يختفي على الجوال داخل المحادثة) */}
+      <header
+        className={`${
+          isInsideChat ? 'hidden md:block' : ''
+        } sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/85 shadow-[0_2px_16px_rgba(49,46,129,0.04)]`}
+      >
         <div className="mx-auto max-w-6xl px-4 h-16 flex items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-2 shrink-0">
             <Logo />
@@ -401,7 +408,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1 pb-24 md:pb-0">
+      <main className={`flex-1 ${isInsideChat ? 'pb-0' : 'pb-24 md:pb-0'}`}>
         <Suspense fallback={<FullPageLoader />}>
           <Routes>
             <Route path="/" element={<HomePage />} />
@@ -445,7 +452,7 @@ export default function App() {
       </main>
 
       {/* شريط التواصل والحقوق والروابط القانونية (يظهر على الجوال في الرئيسية فقط، وعلى الكمبيوتر دائماً) */}
-      {!isAdminOrAuth && (
+      {!isAdminOrAuth && !isInsideChat && (
         <footer
           className={`${
             isHomePage ? 'block' : 'hidden md:block'
@@ -543,7 +550,7 @@ export default function App() {
       )}
 
       {/* شريط التنقل السفلي للجوال فقط مع تجويف مقعّر للزر العائم */}
-      {!isAdminOrAuth && (
+      {!isAdminOrAuth && !isInsideChat && (
         <nav
           aria-label="التنقل السفلي"
           className="md:hidden fixed bottom-0 inset-x-0 z-30 select-none"

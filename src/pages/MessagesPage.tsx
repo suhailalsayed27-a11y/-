@@ -10,6 +10,12 @@ import {
   CheckCheck,
   AlertCircle,
   Lock,
+  Trash2,
+  Pencil,
+  Ban,
+  X,
+  ChevronDown,
+  Copy,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { canPerformAction } from '@/lib/rateLimit';
@@ -22,6 +28,9 @@ type ExtendedProfile = Profile & {
 
 type MessageWithSender = Message & {
   _optimistic?: boolean;
+  edited_at?: string | null;
+  is_deleted?: boolean;
+  deleted_for?: string[] | null;
   sender?: {
     id: string;
     full_name?: string | null;
@@ -30,7 +39,9 @@ type MessageWithSender = Message & {
   };
 };
 
-// نقش خلفية المحادثة بهوية منصة مِهرة (قهوة، شفتات، ضيافة، خدمات، أمان)
+const EDIT_WINDOW_MS = 15 * 60 * 1000; // 15 دقيقة
+
+// نقش خلفية المحادثة بهوية منصة مِهرة
 const MIHRA_CHAT_PATTERN = `url("data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'>
     <g fill='none' stroke='#312E81' stroke-width='1.35' stroke-linecap='round' stroke-linejoin='round' opacity='0.075'>
@@ -69,6 +80,18 @@ function getDisplayName(user?: ExtendedProfile | null, fallback = 'مستخدم 
   return user.business_name?.trim() || user.full_name?.trim() || fallback;
 }
 
+function canEditMessage(msg: MessageWithSender, currentUserId: string): boolean {
+  if (msg.sender_id !== currentUserId) return false;
+  if (msg.is_deleted || msg._optimistic) return false;
+  const elapsed = Date.now() - new Date(msg.created_at).getTime();
+  return elapsed <= EDIT_WINDOW_MS;
+}
+
+function getRemainingEditMinutes(msg: MessageWithSender): number {
+  const remainingMs = EDIT_WINDOW_MS - (Date.now() - new Date(msg.created_at).getTime());
+  return Math.max(1, Math.ceil(remainingMs / 60000));
+}
+
 export default function MessagesPage() {
   const { profile, session, loading } = useAuth();
   const navigate = useNavigate();
@@ -82,9 +105,63 @@ export default function MessagesPage() {
   const [initializingDirectChat, setInitializingDirectChat] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // حالات التعديل والحذف
+  const [activeMessage, setActiveMessage] = useState<MessageWithSender | null>(null);
+  const [editingMessage, setEditingMessage] = useState<MessageWithSender | null>(null);
+  const [actionLoading, setActionLoading] = useState(false);
+
+  // حالات السحب المطاطي (مثل واتساب) وزر النزول لآخر رسالة
+  const [pullOffset, setPullOffset] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const touchStartYRef = useRef<number | null>(null);
+
+  // مؤقت الضغط المطوّل لفتح خيارات الرسالة مثل واتساب
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
+
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const handledToUserRef = useRef<string | null>(null);
+
+  const startLongPress = (msg: MessageWithSender, x: number, y: number) => {
+    if (msg._optimistic) return;
+    longPressStartRef.current = { x, y };
+    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+
+    longPressTimerRef.current = setTimeout(() => {
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate(18);
+      }
+      setActiveMessage(msg);
+      longPressTimerRef.current = null;
+    }, 450);
+  };
+
+  const moveLongPress = (x: number, y: number) => {
+    if (!longPressStartRef.current || !longPressTimerRef.current) return;
+    const dx = Math.abs(x - longPressStartRef.current.x);
+    const dy = Math.abs(y - longPressStartRef.current.y);
+    if (dx > 10 || dy > 10) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressStartRef.current = null;
+  };
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!loading && !session) {
@@ -145,9 +222,10 @@ export default function MessagesPage() {
             .neq('sender_id', profile.id)
             .is('read_at', null),
         ]);
+        const lastMsg = lastMsgRes.data as MessageWithSender | undefined;
         return {
           ...conv,
-          lastMessage: lastMsgRes.data as Message | undefined,
+          lastMessage: lastMsg,
           unreadCount: unreadRes.count || 0,
         };
       })
@@ -161,7 +239,6 @@ export default function MessagesPage() {
     loadConversations();
   }, [loadConversations]);
 
-  // تعليم الرسائل الواردة كمقروءة فور فتح المحادثة أو العودة إلى تبويب التطبيق
   const markConversationAsRead = useCallback(
     async (convId: string) => {
       if (!profile) return;
@@ -180,7 +257,6 @@ export default function MessagesPage() {
     [profile, loadConversations]
   );
 
-  // فتح محادثة موجودة عبر ?conv= أو بدء/فتح محادثة مباشرة عبر ?to=
   useEffect(() => {
     if (!profile || loadingConversations) return;
 
@@ -248,7 +324,7 @@ export default function MessagesPage() {
     })();
   }, [profile, loadingConversations, conversations, searchParams, setSearchParams, loadConversations]);
 
-  // الاستماع الفوري (Realtime) للرسائل الجديدة وتحديثات القراءة (الصحّين الأزرق)
+  // الاستماع الفوري للرسائل الجديدة والتعديلات والحذف
   useEffect(() => {
     if (!profile) return;
 
@@ -286,7 +362,16 @@ export default function MessagesPage() {
           if (selectedId === updatedMsg.conversation_id) {
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === updatedMsg.id ? { ...m, read_at: updatedMsg.read_at } : m
+                m.id === updatedMsg.id
+                  ? {
+                      ...m,
+                      body: updatedMsg.body,
+                      read_at: updatedMsg.read_at,
+                      edited_at: updatedMsg.edited_at,
+                      is_deleted: updatedMsg.is_deleted,
+                      deleted_for: updatedMsg.deleted_for,
+                    }
+                  : m
               )
             );
           }
@@ -308,7 +393,7 @@ export default function MessagesPage() {
       .eq('conversation_id', convId)
       .order('created_at', { ascending: true });
 
-    const rawMessages = (data as Message[]) || [];
+    const rawMessages = (data as MessageWithSender[]) || [];
 
     const senderIds = Array.from(
       new Set(rawMessages.map((m) => m.sender_id).filter((v): v is string => Boolean(v)))
@@ -340,6 +425,8 @@ export default function MessagesPage() {
   useEffect(() => {
     if (!selectedId || !profile) return;
     setSendError(null);
+    setEditingMessage(null);
+    setActiveMessage(null);
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     loadMessages(selectedId);
     markConversationAsRead(selectedId);
@@ -358,15 +445,55 @@ export default function MessagesPage() {
     };
   }, [selectedId, profile, loadMessages, markConversationAsRead]);
 
-  // التمرير داخل صندوق الرسائل فقط دون سحب الصفحة الخارجية للأسفل
-  useEffect(() => {
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
     const container = messagesContainerRef.current;
     if (!container) return;
     container.scrollTo({
       top: container.scrollHeight,
-      behavior: 'smooth',
+      behavior,
     });
-  }, [messages]);
+  }, []);
+
+  useEffect(() => {
+    if (!showScrollBottom) {
+      scrollToBottom('smooth');
+    }
+  }, [messages.length, showScrollBottom, scrollToBottom]);
+
+  const handleScroll = () => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollBottom(distanceFromBottom > 120);
+  };
+
+  // تأثير السحب المطاطي (Bounce) عند حافة الأعلى والأسفل مثل واتساب
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    touchStartYRef.current = e.touches[0].clientY;
+    setIsDragging(false);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const el = messagesContainerRef.current;
+    if (!el || touchStartYRef.current === null) return;
+    const deltaY = e.touches[0].clientY - touchStartYRef.current;
+    const atTop = el.scrollTop <= 0;
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+
+    if ((atTop && deltaY > 0) || (atBottom && deltaY < 0)) {
+      const damped = Math.sign(deltaY) * Math.min(Math.pow(Math.abs(deltaY), 0.78) * 1.4, 72);
+      setIsDragging(true);
+      setPullOffset(damped);
+    } else if (pullOffset !== 0) {
+      setPullOffset(0);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    touchStartYRef.current = null;
+    setIsDragging(false);
+    setPullOffset(0);
+  };
 
   const handleInputChange = (value: string) => {
     setNewMessage(value);
@@ -376,11 +503,136 @@ export default function MessagesPage() {
     el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
   };
 
-  // إرسال فوري وسلس (Optimistic UI) + Rate Limiting (بحد أقصى 5 رسائل كل 5 ثوانٍ)
+  const startEditingMessage = (msg: MessageWithSender) => {
+    if (!profile || !canEditMessage(msg, profile.id)) {
+      setSendError('انتهت مهلة التعديل (15 دقيقة من وقت الإرسال).');
+      setActiveMessage(null);
+      return;
+    }
+    setEditingMessage(msg);
+    setNewMessage(msg.body);
+    setActiveMessage(null);
+    setSendError(null);
+    setTimeout(() => {
+      if (inputRef.current) {
+        inputRef.current.focus();
+        inputRef.current.style.height = 'auto';
+        inputRef.current.style.height = `${Math.min(inputRef.current.scrollHeight, 112)}px`;
+      }
+    }, 50);
+  };
+
+  const cancelEditing = () => {
+    setEditingMessage(null);
+    setNewMessage('');
+    if (inputRef.current) inputRef.current.style.height = 'auto';
+  };
+
+  const handleDeleteForMe = async (msg: MessageWithSender) => {
+    if (!profile) return;
+    setActionLoading(true);
+    const currentList = Array.isArray(msg.deleted_for) ? msg.deleted_for : [];
+    const updatedList = Array.from(new Set([...currentList, profile.id]));
+
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msg.id ? { ...m, deleted_for: updatedList } : m))
+    );
+    setActiveMessage(null);
+
+    const { error } = await supabase
+      .from('messages')
+      .update({ deleted_for: updatedList })
+      .eq('id', msg.id);
+
+    if (error) {
+      setSendError('تعذر حذف الرسالة، تأكد من تحديث إعدادات قاعدة البيانات.');
+      loadMessages(msg.conversation_id);
+    } else {
+      loadConversations();
+    }
+    setActionLoading(false);
+  };
+
+  const handleDeleteForEveryone = async (msg: MessageWithSender) => {
+    if (!profile || msg.sender_id !== profile.id) return;
+    setActionLoading(true);
+
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === msg.id ? { ...m, is_deleted: true, body: '' } : m
+      )
+    );
+    setActiveMessage(null);
+
+    const { error } = await supabase
+      .from('messages')
+      .update({ is_deleted: true, body: '' })
+      .eq('id', msg.id)
+      .eq('sender_id', profile.id);
+
+    if (error) {
+      setSendError('تعذر حذف الرسالة لدى الجميع، حاول مجدداً.');
+      loadMessages(msg.conversation_id);
+    } else {
+      loadConversations();
+    }
+    setActionLoading(false);
+  };
+
   const handleSend = async () => {
     const body = newMessage.trim();
     if (!body || !selectedId || !profile) return;
 
+    // وضع تعديل رسالة
+    if (editingMessage) {
+      if (!canEditMessage(editingMessage, profile.id)) {
+        setSendError('انتهت مهلة التعديل (15 دقيقة من وقت الإرسال).');
+        cancelEditing();
+        return;
+      }
+
+      if (body === editingMessage.body.trim()) {
+        cancelEditing();
+        return;
+      }
+
+      const targetId = editingMessage.id;
+      const nowIso = new Date().toISOString();
+      const previousBody = editingMessage.body;
+
+      setSendError(null);
+      setEditingMessage(null);
+      setNewMessage('');
+      if (inputRef.current) inputRef.current.style.height = 'auto';
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === targetId ? { ...m, body, edited_at: nowIso } : m
+        )
+      );
+
+      const { error } = await supabase
+        .from('messages')
+        .update({ body, edited_at: nowIso })
+        .eq('id', targetId)
+        .eq('sender_id', profile.id);
+
+      if (error) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === targetId
+              ? { ...m, body: previousBody, edited_at: editingMessage.edited_at }
+              : m
+          )
+        );
+        setSendError('تعذر تعديل الرسالة، حاول مجدداً.');
+      } else {
+        loadConversations();
+      }
+      return;
+    }
+
+    // وضع إرسال رسالة جديدة
     if (!canPerformAction('send_message', 5, 5000)) {
       setSendError('أرسلت عدة رسائل بسرعة، انتظر لحظة وحاول مجدداً.');
       return;
@@ -403,6 +655,9 @@ export default function MessagesPage() {
       body,
       read_at: null,
       created_at: nowIso,
+      edited_at: null,
+      is_deleted: false,
+      deleted_for: [],
       _optimistic: true,
       sender: {
         id: profile.id,
@@ -413,6 +668,7 @@ export default function MessagesPage() {
     };
 
     setMessages((prev) => [...prev, optimisticMsg]);
+    setShowScrollBottom(false);
 
     const { data, error } = await supabase
       .from('messages')
@@ -432,7 +688,7 @@ export default function MessagesPage() {
     }
 
     const confirmedMsg: MessageWithSender = {
-      ...(data as Message),
+      ...(data as MessageWithSender),
       _optimistic: false,
       sender: optimisticMsg.sender,
     };
@@ -468,6 +724,10 @@ export default function MessagesPage() {
   const otherUser = selectedConv ? getOtherUser(selectedConv) : undefined;
   const otherDisplayName = getDisplayName(otherUser);
 
+  const visibleMessages = messages.filter(
+    (msg) => !(Array.isArray(msg.deleted_for) && msg.deleted_for.includes(profile.id))
+  );
+
   const filteredConversations = conversations.filter((conv) => {
     if (!searchQuery.trim()) return true;
     const other = getOtherUser(conv);
@@ -494,7 +754,7 @@ export default function MessagesPage() {
     <div
       className={
         selectedId
-          ? 'fixed inset-x-0 top-16 bottom-[68px] z-20 flex flex-col bg-[#F5F4FA] md:static md:inset-auto md:z-auto md:block md:bg-transparent md:pb-8'
+          ? 'fixed inset-0 h-[100dvh] z-40 flex flex-col bg-[#F5F4FA] overflow-hidden md:static md:inset-auto md:h-auto md:z-auto md:block md:bg-transparent md:pb-8'
           : 'pb-20 md:pb-8'
       }
     >
@@ -505,7 +765,6 @@ export default function MessagesPage() {
             : 'mx-auto max-w-5xl px-4 py-6'
         }
       >
-        {/* عنوان «المحادثات» يظهر في قائمة المحادثات فقط ويختفي على الجوال عند فتح المحادثة */}
         <h1
           className={`text-xl font-black text-slate-800 mb-4 ${
             selectedId ? 'hidden md:block' : 'block'
@@ -568,7 +827,17 @@ export default function MessagesPage() {
                     const isActive = conv.id === selectedId;
                     const unreadCount =
                       (conv as Conversation & { unreadCount?: number }).unreadCount || 0;
-                    const isLastFromMe = conv.lastMessage?.sender_id === profile.id;
+                    const lastMsg = conv.lastMessage as MessageWithSender | undefined;
+                    const isLastFromMe = lastMsg?.sender_id === profile.id;
+                    const isLastHiddenForMe =
+                      Array.isArray(lastMsg?.deleted_for) &&
+                      lastMsg.deleted_for.includes(profile.id);
+
+                    const lastPreview = isLastHiddenForMe
+                      ? 'تنسيق شفت / خدمة'
+                      : lastMsg?.is_deleted
+                        ? 'تم حذف هذه الرسالة'
+                        : lastMsg?.body || conv.listing?.service_name || 'تنسيق شفت / خدمة';
 
                     return (
                       <button
@@ -605,7 +874,7 @@ export default function MessagesPage() {
                             <span className="font-bold text-[15px] text-slate-800 truncate">
                               {displayName}
                             </span>
-                            {conv.lastMessage && (
+                            {lastMsg && (
                               <span
                                 className={`text-[11px] shrink-0 ${
                                   unreadCount > 0
@@ -613,26 +882,28 @@ export default function MessagesPage() {
                                     : 'text-slate-400'
                                 }`}
                               >
-                                {formatTime(conv.lastMessage.created_at)}
+                                {formatTime(lastMsg.created_at)}
                               </span>
                             )}
                           </div>
                           <div className="flex items-center justify-between gap-2 mt-0.5">
                             <div className="flex items-center gap-1 min-w-0 text-[13px] text-slate-500">
-                              {isLastFromMe && conv.lastMessage && (
+                              {isLastFromMe && lastMsg && !lastMsg.is_deleted && !isLastHiddenForMe && (
                                 <CheckCheck
                                   size={14}
                                   className={`shrink-0 ${
-                                    conv.lastMessage.read_at
-                                      ? 'text-sky-500'
-                                      : 'text-slate-400'
+                                    lastMsg.read_at ? 'text-sky-500' : 'text-slate-400'
                                   }`}
                                 />
                               )}
-                              <span className="truncate">
-                                {conv.lastMessage?.body ||
-                                  conv.listing?.service_name ||
-                                  'تنسيق شفت / خدمة'}
+                              <span
+                                className={`truncate ${
+                                  lastMsg?.is_deleted && !isLastHiddenForMe
+                                    ? 'italic text-slate-400'
+                                    : ''
+                                }`}
+                              >
+                                {lastPreview}
                               </span>
                             </div>
                             {unreadCount > 0 && (
@@ -651,7 +922,7 @@ export default function MessagesPage() {
 
             {/* شاشة المحادثة */}
             {selectedId ? (
-              <div className="flex flex-1 flex-col min-h-0 bg-[#F5F4FA]">
+              <div className="relative flex flex-1 flex-col min-h-0 bg-[#F5F4FA]">
                 {/* رأس المحادثة */}
                 <div className="flex items-center gap-3 border-b border-slate-200/90 px-4 py-2.5 bg-white/95 backdrop-blur-xs shadow-2xs z-10 shrink-0">
                   <button
@@ -699,116 +970,193 @@ export default function MessagesPage() {
                   </div>
                 </div>
 
-                {/* منطقة الرسائل بخلفية منقوشة بهوية مِهرة */}
+                {/* منطقة الرسائل مع حركة مطاطية مثل واتساب */}
                 <div
                   ref={messagesContainerRef}
-                  className="flex-1 overflow-y-auto px-4 py-3.5 space-y-2 relative"
+                  onScroll={handleScroll}
+                  onTouchStart={handleTouchStart}
+                  onTouchMove={handleTouchMove}
+                  onTouchEnd={handleTouchEnd}
+                  onTouchCancel={handleTouchEnd}
+                  className="flex-1 overflow-y-auto overscroll-contain px-4 py-3.5 relative scroll-smooth"
                   style={{
                     backgroundColor: '#F5F4FA',
                     backgroundImage: MIHRA_CHAT_PATTERN,
                     backgroundRepeat: 'repeat',
                     backgroundSize: '220px 220px',
+                    WebkitOverflowScrolling: 'touch',
                   }}
                 >
-                  {/* شريط تنبيه التشفير بين الطرفين */}
-                  <div className="flex justify-center mb-3">
-                    <div className="inline-flex items-center gap-2 rounded-xl bg-white/90 backdrop-blur-xs border border-[#312E81]/15 px-3.5 py-2 text-center shadow-2xs max-w-md">
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#EEF2FF] text-[#312E81]">
-                        <Lock size={12} />
-                      </span>
-                      <p className="text-[11px] leading-relaxed text-slate-600 font-medium">
-                        <span className="font-extrabold text-[#312E81]">
-                          المحادثة مشفرة بين الطرفين
-                        </span>{' '}
-                        — لا يمكن لأي طرف خارج هذه المحادثة قراءة الرسائل.
-                      </p>
+                  <div
+                    className="space-y-2 will-change-transform"
+                    style={{
+                      transform: `translateY(${pullOffset}px)`,
+                      transition: isDragging
+                        ? 'none'
+                        : 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                  >
+                    {/* شريط تنبيه التشفير بين الطرفين */}
+                    <div className="flex justify-center mb-3">
+                      <div className="inline-flex items-center gap-2 rounded-xl bg-white/90 backdrop-blur-xs border border-[#312E81]/15 px-3.5 py-2 text-center shadow-2xs max-w-md">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#EEF2FF] text-[#312E81]">
+                          <Lock size={12} />
+                        </span>
+                        <p className="text-[11px] leading-relaxed text-slate-600 font-medium">
+                          <span className="font-extrabold text-[#312E81]">
+                            المحادثة مشفرة بين الطرفين
+                          </span>{' '}
+                          — لا يمكن لأي طرف خارج هذه المحادثة قراءة الرسائل.
+                        </p>
+                      </div>
                     </div>
-                  </div>
 
-                  {loadingMessages ? (
-                    <div className="flex items-center justify-center py-12">
-                      <Loader2 size={24} className="animate-spin text-[#312E81]" />
-                    </div>
-                  ) : (
-                    messages.map((msg) => {
-                      const isMine = msg.sender_id === profile.id;
-                      const senderName =
-                        msg.sender?.business_name ||
-                        msg.sender?.full_name ||
-                        (isMine
-                          ? getDisplayName(profile as ExtendedProfile)
-                          : otherDisplayName);
+                    {loadingMessages ? (
+                      <div className="flex items-center justify-center py-12">
+                        <Loader2 size={24} className="animate-spin text-[#312E81]" />
+                      </div>
+                    ) : (
+                      visibleMessages.map((msg) => {
+                        const isMine = msg.sender_id === profile.id;
+                        const senderName =
+                          msg.sender?.business_name ||
+                          msg.sender?.full_name ||
+                          (isMine
+                            ? getDisplayName(profile as ExtendedProfile)
+                            : otherDisplayName);
 
-                      return (
-                        <div
-                          key={msg.id}
-                          className={`flex ${
-                            isMine ? 'justify-end' : 'justify-start'
-                          } animate-in fade-in slide-in-from-bottom-1 duration-150`}
-                        >
+                        return (
                           <div
-                            className={`max-w-[82%] md:max-w-[66%] px-3.5 py-2 text-[14px] shadow-xs relative transition-all ${
-                              isMine
-                                ? 'bg-[#312E81] text-white rounded-2xl rounded-tl-sm'
-                                : 'bg-white/95 backdrop-blur-xs text-slate-900 border border-slate-200/80 rounded-2xl rounded-tr-sm'
-                            }`}
+                            key={msg.id}
+                            className={`flex ${
+                              isMine ? 'justify-end' : 'justify-start'
+                            } animate-in fade-in slide-in-from-bottom-1 duration-150`}
                           >
-                            {!isMine && (
-                              <span className="text-[11px] font-bold text-[#0D9488] mb-0.5 block select-none">
-                                {senderName}
-                              </span>
-                            )}
-                            <p className="leading-relaxed whitespace-pre-wrap break-words">
-                              {msg.body}
-                            </p>
-                            <div className="flex items-center justify-end gap-1 mt-1 float-left mr-3 select-none">
-                              <span
-                                className={`text-[10px] ${
-                                  isMine ? 'text-indigo-200/90' : 'text-slate-400'
-                                }`}
-                              >
-                                {formatTime(msg.created_at)}
-                              </span>
-                              {isMine && (
-                                <span
-                                  title={
-                                    msg._optimistic
-                                      ? 'جاري الإرسال'
-                                      : msg.read_at
-                                      ? 'تمت القراءة'
-                                      : 'تم الاستلام'
-                                  }
-                                  className="inline-flex items-center"
-                                >
-                                  {msg._optimistic ? (
-                                    <Check
-                                      size={14}
-                                      className="text-indigo-300/75"
-                                    />
-                                  ) : (
-                                    <CheckCheck
-                                      size={15}
-                                      strokeWidth={2.4}
-                                      className={`transition-colors duration-300 ${
-                                        msg.read_at
-                                          ? 'text-sky-400 drop-shadow-[0_0_4px_rgba(56,189,248,0.45)]'
-                                          : 'text-slate-300/85'
-                                      }`}
-                                    />
-                                  )}
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                if (!msg._optimistic) setActiveMessage(msg);
+                              }}
+                              onTouchStart={(e) => {
+                                const t = e.touches[0];
+                                startLongPress(msg, t.clientX, t.clientY);
+                              }}
+                              onTouchMove={(e) => {
+                                const t = e.touches[0];
+                                moveLongPress(t.clientX, t.clientY);
+                              }}
+                              onTouchEnd={cancelLongPress}
+                              onTouchCancel={cancelLongPress}
+                              onMouseDown={(e) => {
+                                if (e.button !== 0) return;
+                                startLongPress(msg, e.clientX, e.clientY);
+                              }}
+                              onMouseMove={(e) => moveLongPress(e.clientX, e.clientY)}
+                              onMouseUp={cancelLongPress}
+                              onMouseLeave={cancelLongPress}
+                              onKeyDown={(e) => {
+                                if ((e.key === 'Enter' || e.key === ' ') && !msg._optimistic) {
+                                  setActiveMessage(msg);
+                                }
+                              }}
+                              className={`cursor-pointer select-none [-webkit-touch-callout:none] max-w-[82%] md:max-w-[66%] px-3.5 py-2 text-[14px] shadow-xs relative transition-transform active:scale-[0.97] ${
+                                msg.is_deleted
+                                  ? 'bg-white/80 text-slate-400 border border-dashed border-slate-300 rounded-2xl'
+                                  : isMine
+                                    ? 'bg-[#312E81] text-white rounded-2xl rounded-tl-sm'
+                                    : 'bg-white/95 backdrop-blur-xs text-slate-900 border border-slate-200/80 rounded-2xl rounded-tr-sm'
+                              }`}
+                            >
+                              {!isMine && !msg.is_deleted && (
+                                <span className="text-[11px] font-bold text-[#0D9488] mb-0.5 block select-none">
+                                  {senderName}
                                 </span>
                               )}
+
+                              {msg.is_deleted ? (
+                                <p className="flex items-center gap-1.5 text-[13px] italic select-none">
+                                  <Ban size={14} className="shrink-0" />
+                                  <span>تم حذف هذه الرسالة</span>
+                                </p>
+                              ) : (
+                                <p className="leading-relaxed whitespace-pre-wrap break-words">
+                                  {msg.body}
+                                </p>
+                              )}
+
+                              <div className="flex items-center justify-end gap-1 mt-1 float-left mr-3 select-none">
+                                {msg.edited_at && !msg.is_deleted && (
+                                  <span
+                                    className={`text-[10px] italic ${
+                                      isMine ? 'text-indigo-200/85' : 'text-slate-400'
+                                    }`}
+                                  >
+                                    تم التعديل
+                                  </span>
+                                )}
+                                <span
+                                  className={`text-[10px] ${
+                                    msg.is_deleted
+                                      ? 'text-slate-400'
+                                      : isMine
+                                        ? 'text-indigo-200/90'
+                                        : 'text-slate-400'
+                                  }`}
+                                >
+                                  {formatTime(msg.created_at)}
+                                </span>
+                                {isMine && !msg.is_deleted && (
+                                  <span
+                                    title={
+                                      msg._optimistic
+                                        ? 'جاري الإرسال'
+                                        : msg.read_at
+                                          ? 'تمت القراءة'
+                                          : 'تم الاستلام'
+                                    }
+                                    className="inline-flex items-center"
+                                  >
+                                    {msg._optimistic ? (
+                                      <Check size={14} className="text-indigo-300/75" />
+                                    ) : (
+                                      <CheckCheck
+                                        size={15}
+                                        strokeWidth={2.4}
+                                        className={`transition-colors duration-300 ${
+                                          msg.read_at
+                                            ? 'text-sky-400 drop-shadow-[0_0_4px_rgba(56,189,248,0.45)]'
+                                            : 'text-slate-300/85'
+                                        }`}
+                                      />
+                                    )}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="clear-both"></div>
                             </div>
-                            <div className="clear-both"></div>
                           </div>
-                        </div>
-                      );
-                    })
-                  )}
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
 
+                {/* زر عائم للنزول لآخر رسالة */}
+                {showScrollBottom && (
+                  <button
+                    type="button"
+                    onClick={() => scrollToBottom('smooth')}
+                    aria-label="الانتقال إلى آخر رسالة"
+                    className="absolute left-4 bottom-20 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#312E81] border border-slate-200 shadow-md hover:bg-[#EEF2FF] active:scale-95 transition-all"
+                  >
+                    <ChevronDown size={20} />
+                  </button>
+                )}
+
                 {sendError && (
-                  <div className="bg-error-50 border-t border-error-200 px-4 py-2 flex items-center justify-between text-xs font-bold text-error-700 shrink-0">
+                  <div className="bg-rose-50 border-t border-rose-200 px-4 py-2 flex items-center justify-between text-xs font-bold text-rose-700 shrink-0">
                     <span className="flex items-center gap-1.5">
                       <AlertCircle size={14} />
                       {sendError}
@@ -823,14 +1171,16 @@ export default function MessagesPage() {
                   </div>
                 )}
 
-                {/* صندوق الإدخال والإرسال السلس */}
-                <div className="bg-white/95 backdrop-blur-xs border-t border-slate-200/90 px-3.5 py-2.5 flex items-end gap-2 shrink-0">
+                {/* صندوق الإدخال والإرسال */}
+                <div className="bg-white/95 backdrop-blur-xs border-t border-slate-200/90 px-3.5 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] md:pb-2.5 flex items-end gap-2 shrink-0">
                   <div className="flex-1 flex items-center rounded-3xl bg-slate-100/90 focus-within:bg-white focus-within:ring-2 focus-within:ring-[#312E81]/20 border border-slate-200/70 focus-within:border-[#312E81]/40 transition-all px-4 py-2">
                     <textarea
-                      ref={inputRef}
+                      ref={editingMessage ? undefined : inputRef}
                       rows={1}
-                      value={newMessage}
-                      onChange={(e) => handleInputChange(e.target.value)}
+                      value={editingMessage ? '' : newMessage}
+                      onChange={(e) => {
+                        if (!editingMessage) handleInputChange(e.target.value);
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault();
@@ -845,15 +1195,16 @@ export default function MessagesPage() {
                   <button
                     type="button"
                     onClick={handleSend}
-                    disabled={!newMessage.trim()}
+                    disabled={Boolean(editingMessage) || !newMessage.trim()}
                     aria-label="إرسال الرسالة"
                     style={{
-                      background: newMessage.trim()
-                        ? 'linear-gradient(270deg, #3730A3 0%, #0D9488 100%)'
-                        : undefined,
+                      background:
+                        !editingMessage && newMessage.trim()
+                          ? 'linear-gradient(270deg, #3730A3 0%, #0D9488 100%)'
+                          : undefined,
                     }}
                     className={`flex h-11 w-11 items-center justify-center rounded-full transition-all duration-200 shrink-0 ${
-                      newMessage.trim()
+                      !editingMessage && newMessage.trim()
                         ? 'text-white shadow-md shadow-indigo-950/20 hover:opacity-95 active:scale-90'
                         : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                     }`}
@@ -861,7 +1212,7 @@ export default function MessagesPage() {
                     <Send
                       size={18}
                       className={`rotate-180 -ml-0.5 transition-transform duration-200 ${
-                        newMessage.trim() ? 'scale-105' : ''
+                        !editingMessage && newMessage.trim() ? 'scale-105' : ''
                       }`}
                     />
                   </button>
@@ -895,6 +1246,232 @@ export default function MessagesPage() {
           </div>
         )}
       </div>
+
+      {/* قائمة إجراءات الرسالة العائمة بأسلوب واتساب iOS */}
+      {activeMessage && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col justify-center bg-slate-950/50 backdrop-blur-md p-4 animate-in fade-in duration-150"
+          onClick={() => !actionLoading && setActiveMessage(null)}
+        >
+          <div
+            dir="rtl"
+            className={`w-full max-w-xs mx-auto flex flex-col gap-2.5 ${
+              activeMessage.sender_id === profile.id ? 'items-start' : 'items-end'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* معاينة الرسالة المحددة بارزة فوق القائمة */}
+            <div
+              className={`max-w-full px-3.5 py-2.5 text-[14px] shadow-2xl ${
+                activeMessage.is_deleted
+                  ? 'bg-white/95 text-slate-400 border border-dashed border-slate-300 rounded-2xl'
+                  : activeMessage.sender_id === profile.id
+                    ? 'bg-[#312E81] text-white rounded-2xl rounded-tl-sm ring-1 ring-white/20'
+                    : 'bg-white text-slate-900 border border-slate-200 rounded-2xl rounded-tr-sm'
+              }`}
+            >
+              {activeMessage.is_deleted ? (
+                <p className="flex items-center gap-1.5 text-[13px] italic">
+                  <Ban size={14} className="shrink-0" />
+                  <span>تم حذف هذه الرسالة</span>
+                </p>
+              ) : (
+                <p className="leading-relaxed whitespace-pre-wrap break-words max-h-40 overflow-y-auto">
+                  {activeMessage.body}
+                </p>
+              )}
+              <div className="flex items-center justify-end gap-1 mt-1 float-left mr-3 select-none">
+                {activeMessage.edited_at && !activeMessage.is_deleted && (
+                  <span
+                    className={`text-[10px] italic ${
+                      activeMessage.sender_id === profile.id
+                        ? 'text-indigo-200/85'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    تم التعديل
+                  </span>
+                )}
+                <span
+                  className={`text-[10px] ${
+                    activeMessage.is_deleted
+                      ? 'text-slate-400'
+                      : activeMessage.sender_id === profile.id
+                        ? 'text-indigo-200/90'
+                        : 'text-slate-400'
+                  }`}
+                >
+                  {formatTime(activeMessage.created_at)}
+                </span>
+                {activeMessage.sender_id === profile.id && !activeMessage.is_deleted && (
+                  <CheckCheck
+                    size={14}
+                    className={activeMessage.read_at ? 'text-sky-400' : 'text-indigo-200/80'}
+                  />
+                )}
+              </div>
+              <div className="clear-both" />
+            </div>
+
+            {/* القائمة المنسدلة تحت الرسالة مباشرة */}
+            <div className="w-60 overflow-hidden rounded-2xl bg-white/95 backdrop-blur-xl shadow-2xl border border-slate-200/80 divide-y divide-slate-200/80 animate-in zoom-in-95 duration-150">
+              {!activeMessage.is_deleted && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await navigator.clipboard?.writeText(activeMessage.body);
+                    setActiveMessage(null);
+                  }}
+                  className="w-full flex items-center justify-between px-4 py-3 text-[15px] font-medium text-slate-800 hover:bg-slate-100/80 active:bg-slate-200/70 transition-colors"
+                >
+                  <span>نسخ</span>
+                  <Copy size={18} className="text-slate-500" />
+                </button>
+              )}
+
+              {activeMessage.sender_id === profile.id &&
+                !activeMessage.is_deleted &&
+                (canEditMessage(activeMessage, profile.id) ? (
+                  <button
+                    type="button"
+                    disabled={actionLoading}
+                    onClick={() => startEditingMessage(activeMessage)}
+                    className="w-full flex items-center justify-between px-4 py-3 text-[15px] font-medium text-slate-800 hover:bg-slate-100/80 active:bg-slate-200/70 transition-colors"
+                  >
+                    <span className="flex flex-col items-start">
+                      <span>تعديل</span>
+                      <span className="text-[10px] font-normal text-slate-400">
+                        متبقٍ {getRemainingEditMinutes(activeMessage)} د
+                      </span>
+                    </span>
+                    <Pencil size={18} className="text-[#312E81]" />
+                  </button>
+                ) : (
+                  <div className="w-full flex items-center justify-between px-4 py-3 text-[13px] text-slate-400 cursor-not-allowed">
+                    <span>انتهت مهلة التعديل</span>
+                    <Pencil size={16} />
+                  </div>
+                ))}
+
+              <button
+                type="button"
+                disabled={actionLoading}
+                onClick={() => handleDeleteForMe(activeMessage)}
+                className="w-full flex items-center justify-between px-4 py-3 text-[15px] font-medium text-rose-600 hover:bg-rose-50 active:bg-rose-100/70 transition-colors"
+              >
+                <span>الحذف لدي</span>
+                <Trash2 size={18} className="text-rose-500" />
+              </button>
+
+              {activeMessage.sender_id === profile.id && !activeMessage.is_deleted && (
+                <button
+                  type="button"
+                  disabled={actionLoading}
+                  onClick={() => handleDeleteForEveryone(activeMessage)}
+                  className="w-full flex items-center justify-between px-4 py-3 text-[15px] font-medium text-rose-600 hover:bg-rose-50 active:bg-rose-100/70 transition-colors"
+                >
+                  <span>الحذف لدى الجميع</span>
+                  <Ban size={18} className="text-rose-500" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* شاشة تعديل الرسالة بأسلوب واتساب */}
+      {editingMessage && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col justify-end bg-slate-950/60 backdrop-blur-[3px] animate-in fade-in duration-150"
+          onClick={cancelEditing}
+        >
+          {/* الرأس العلوي: إلغاء + عنوان تعديل الرسالة + الوقت المتبقي */}
+          <div
+            dir="rtl"
+            className="fixed top-0 inset-x-0 flex items-center justify-between px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 text-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={cancelEditing}
+              aria-label="إلغاء التعديل"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 active:scale-95 transition-all"
+            >
+              <X size={20} />
+            </button>
+            <div className="text-center">
+              <p className="text-sm font-black">تعديل الرسالة</p>
+              <p className="text-[11px] text-white/75">
+                متبقٍ {getRemainingEditMinutes(editingMessage)} د للتعديل
+              </p>
+            </div>
+            <div className="w-9" aria-hidden="true" />
+          </div>
+
+          {/* معاينة حية للفقاعة أثناء الكتابة */}
+          <div
+            dir="rtl"
+            className="px-4 pb-4 flex justify-end"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="max-w-[82%] md:max-w-[66%] bg-[#312E81] text-white rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-[14px] shadow-2xl ring-1 ring-white/15">
+              <p className="leading-relaxed whitespace-pre-wrap break-words min-h-[20px]">
+                {newMessage.trim() || editingMessage.body}
+              </p>
+              <div className="flex items-center justify-end gap-1 mt-1 float-left mr-3 select-none">
+                <span className="text-[10px] italic text-indigo-200/85">تم التعديل</span>
+                <span className="text-[10px] text-indigo-200/90">
+                  {formatTime(editingMessage.created_at)}
+                </span>
+                <CheckCheck size={14} className="text-indigo-200/85" />
+              </div>
+              <div className="clear-both" />
+            </div>
+          </div>
+
+          {/* شريط الكتابة وزر حفظ التعديل */}
+          <div
+            dir="rtl"
+            className="bg-slate-900/90 backdrop-blur-md border-t border-white/10 px-3.5 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex items-end gap-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex-1 flex items-center rounded-3xl bg-white px-4 py-2 shadow-inner">
+              <textarea
+                ref={inputRef}
+                rows={1}
+                autoFocus
+                value={newMessage}
+                onChange={(e) => handleInputChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSend();
+                  } else if (e.key === 'Escape') {
+                    cancelEditing();
+                  }
+                }}
+                placeholder="عدّل رسالتك..."
+                className="w-full resize-none bg-transparent text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none max-h-28 leading-relaxed"
+                dir="rtl"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSend}
+              disabled={!newMessage.trim() || newMessage.trim() === editingMessage.body.trim()}
+              aria-label="حفظ التعديل"
+              className={`flex h-11 w-11 items-center justify-center rounded-full shrink-0 transition-all duration-200 ${
+                newMessage.trim() && newMessage.trim() !== editingMessage.body.trim()
+                  ? 'bg-[#0D9488] text-white shadow-lg shadow-teal-900/40 hover:opacity-95 active:scale-90'
+                  : 'bg-slate-700 text-slate-400 cursor-not-allowed'
+              }`}
+            >
+              <Check size={22} strokeWidth={2.8} />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
