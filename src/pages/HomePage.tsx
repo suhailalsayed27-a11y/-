@@ -183,39 +183,40 @@ export default function HomePage() {
     <div className="min-h-screen bg-[#F8FAFC] pb-24 md:pb-12 overflow-x-hidden">
       <div className="mx-auto max-w-6xl px-4 pt-5 space-y-6">
         {/* =================================================================
-            1. بطاقة الترويسة المدمجة والبحث الموحد (Compact Hero & Search)
+            1. بطاقة الترويسة الملفتة والبحث الموحد (Hero & Search)
            ================================================================= */}
-        <section className="bg-white rounded-3xl border border-slate-200/80 p-4 sm:p-7 shadow-xs space-y-5 relative overflow-hidden">
-          <div className="absolute -top-16 -left-16 w-48 h-48 rounded-full bg-[#EEF2FF]/70 blur-2xl pointer-events-none" />
-          <div className="absolute -bottom-16 -right-16 w-48 h-48 rounded-full bg-teal-50/80 blur-2xl pointer-events-none" />
+        <section className="relative overflow-hidden rounded-3xl bg-gradient-to-bl from-[#312E81] via-[#3730A3] to-[#0D9488] p-5 sm:p-7 text-white shadow-xl shadow-indigo-950/20 space-y-5">
+          {/* إضاءات ناعمة بالخلفية تعطي عمقاً للبطاقة */}
+          <div className="pointer-events-none absolute -top-14 -left-14 h-44 w-44 rounded-full bg-teal-300/25 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-16 -right-12 h-48 w-48 rounded-full bg-indigo-300/25 blur-3xl" />
 
-          <div className="relative flex items-start justify-between gap-3">
+          <div className="relative z-10 flex items-start justify-between gap-3">
             <div className="space-y-1.5 max-w-2xl">
-              <h1 className="text-lg sm:text-2xl md:text-3xl font-black text-slate-900 tracking-tight leading-snug">
+              <h1 className="text-lg sm:text-2xl md:text-3xl font-black text-white tracking-tight leading-snug">
                 منصة الشفتات والأعمال الجزئية للمطاعم والكافيهات
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+              <p className="text-xs sm:text-sm text-indigo-100/95 leading-relaxed">
                 نربط المطاعم والكافيهات في {DEFAULT_CITY} بأفضل الكوادر الجاهزة للعمل بنظام الشفتات والدوام الجزئي الفوري بكل سرعة وموثوقية.
               </p>
             </div>
 
             {/* شارة المدينة */}
-            <span className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#EEF2FF] text-[#312E81] border border-indigo-200/70 text-xs font-extrabold">
-              <MapPin size={13} className="text-[#0D9488]" />
+            <span className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white/15 text-white border border-white/25 backdrop-blur-md text-xs font-extrabold">
+              <MapPin size={13} className="text-teal-200" />
               <span>{DEFAULT_CITY}</span>
             </span>
           </div>
 
           {/* أزرار التبديل بين الشفتات والكوادر + حقل البحث الموحد */}
-          <div className="relative space-y-2.5">
+          <div className="relative z-10 space-y-2.5">
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setSearchTarget('jobs')}
-                className={`px-3.5 py-1.5 rounded-full text-xs transition-all ${
+                className={`px-3.5 py-1.5 rounded-full text-xs transition-all active:scale-95 ${
                   searchTarget === 'jobs'
-                    ? 'font-bold bg-[#312E81] text-white shadow-xs'
-                    : 'font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200/70'
+                    ? 'font-bold bg-white text-[#312E81] shadow-md'
+                    : 'font-semibold bg-white/15 text-white border border-white/25 hover:bg-white/25 backdrop-blur-xs'
                 }`}
               >
                 البحث في الشفتات
@@ -223,10 +224,10 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={() => setSearchTarget('services')}
-                className={`px-3.5 py-1.5 rounded-full text-xs transition-all ${
+                className={`px-3.5 py-1.5 rounded-full text-xs transition-all active:scale-95 ${
                   searchTarget === 'services'
-                    ? 'font-bold bg-[#312E81] text-white shadow-xs'
-                    : 'font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200/70'
+                    ? 'font-bold bg-white text-[#312E81] shadow-md'
+                    : 'font-semibold bg-white/15 text-white border border-white/25 hover:bg-white/25 backdrop-blur-xs'
                 }`}
               >
                 البحث في الكوادر والخدمات
@@ -245,7 +246,7 @@ export default function HomePage() {
                     ? `ابحث عن شفت، مطعم، أو كافيه في ${DEFAULT_CITY}: باريستا، كاشير، طباخ...`
                     : `ابحث عن كادر أو خدمة في ${DEFAULT_CITY}...`
                 }
-                className="w-full bg-slate-50/80 border border-slate-200/90 rounded-2xl pr-10 pl-9 py-2.5 sm:py-3 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#312E81]/15 focus:border-[#312E81] transition-all"
+                className="w-full bg-white border border-white/40 rounded-2xl pr-10 pl-9 py-3 sm:py-3.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 shadow-lg shadow-indigo-950/15 focus:outline-none focus:ring-2 focus:ring-teal-300 transition-all"
               />
               {search && (
                 <button

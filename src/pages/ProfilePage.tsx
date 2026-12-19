@@ -19,6 +19,7 @@ import {
 } from '@/types';
 import type { Listing, Order, Review } from '@/types';
 import { formatYER } from '@/lib/commission';
+import { uploadUserAvatar } from '@/lib/avatarUpload';
 import ListingCard from '@/components/ListingCard';
 
 type Tab = 'services' | 'jobs' | 'orders' | 'reviews' | 'edit' | 'wallet' | 'support';
@@ -644,36 +645,7 @@ export default function ProfilePage() {
 
     try {
       if (avatarFile && session?.user) {
-        const avatarBuffer = await prepareImageForUpload(avatarFile, 512, 0.82);
-        const uid = session.user.id;
-        const avatarPath = `${uid}/avatar-${Date.now()}.jpg`;
-
-        let uploadedBucket = 'avatars';
-        const { error: avatarUploadErr } = await supabase.storage
-          .from('avatars')
-          .upload(avatarPath, avatarBuffer, { contentType: 'image/jpeg', upsert: true });
-
-        if (avatarUploadErr) {
-          uploadedBucket = 'listing-images';
-          const fallbackPath = `${profile.id}/avatar-${Date.now()}.jpg`;
-          const { error: fallbackErr } = await supabase.storage
-            .from('listing-images')
-            .upload(fallbackPath, avatarBuffer, { contentType: 'image/jpeg', upsert: true });
-
-          if (fallbackErr) {
-            throw fallbackErr;
-          }
-
-          const { data: fallbackUrlData } = supabase.storage
-            .from(uploadedBucket)
-            .getPublicUrl(fallbackPath);
-          finalAvatarUrl = fallbackUrlData?.publicUrl || null;
-        } else {
-          const { data: avatarUrlData } = supabase.storage
-            .from(uploadedBucket)
-            .getPublicUrl(avatarPath);
-          finalAvatarUrl = avatarUrlData?.publicUrl || null;
-        }
+        finalAvatarUrl = await uploadUserAvatar(session.user.id, avatarFile);
       }
 
       const { error } = await supabase
